@@ -9,50 +9,113 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-    --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+    --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "Cormorant Garamond", Georgia, serif;
     --font-arabic-ui: "Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif;
     --font-arabic-script:
         "Scheherazade New", "Amiri", "Noto Naskh Arabic", serif;
-
-    --color-brand-50: #ecfdf5;
-    --color-brand-100: #d1fae5;
-    --color-brand-500: #059669;
-    --color-brand-600: #047857;
-    --color-brand-700: #065f46;
-    --color-brand-800: #064e3b;
-    --color-brand-900: #022c22;
-
-    --color-accent-500: #b45309;
-    --color-accent-600: #92400e;
 }
 
 :root {
+    /* Surfaces & Text — Warm Alabaster */
+    --rihlah-canvas: #faf8f4;
     --rihlah-surface: #ffffff;
-    --rihlah-surface-muted: #f8fafc;
-    --rihlah-border: #e2e8f0;
-    --rihlah-text: #0f172a;
-    --rihlah-text-muted: #475569;
-    --rihlah-sim-bg: #f1f5f9;
-    --rihlah-sim-track: #cbd5e1;
-    --rihlah-sim-active: #047857;
+    --rihlah-surface-alt: #f3efe6;
+    --rihlah-border: #e6dfd2;
+    --rihlah-border-strong: #d4cab7;
+    --rihlah-ink: #16211d;
+    --rihlah-ink-muted: #55615c;
+
+    /* Brand — Haramain Emerald & Antique Brass */
+    --rihlah-brand: #0b4a3b;
+    --rihlah-brand-hover: #08392d;
+    --rihlah-brand-soft: #e6f2ee;
+    --rihlah-brand-ink: #ffffff;
+
+    --rihlah-gold: #b58432;
+    --rihlah-gold-soft: #f7eedc;
+    --rihlah-gold-ink: #6e4e18;
+
+    /* Flux UI accent overrides */
+    --color-accent: #0b4a3b;
+    --color-accent-content: #0b4a3b;
+    --color-accent-foreground: #faf8f4;
+
+    /* Simulation tokens */
+    --rihlah-sim-track: #26483e;
+    --rihlah-sim-active: #d9b36c;
+    --rihlah-pattern-opacity: 0.045;
 }
 
 .dark {
-    --rihlah-surface: #0f172a;
-    --rihlah-surface-muted: #1e293b;
-    --rihlah-border: #334155;
-    --rihlah-text: #f1f5f9;
-    --rihlah-text-muted: #cbd5e1;
-    --rihlah-sim-bg: #1e293b;
-    --rihlah-sim-track: #475569;
-    --rihlah-sim-active: #34d399;
+    /* Surfaces & Text — Midnight Courtyard */
+    --rihlah-canvas: #09110e;
+    --rihlah-surface: #101c17;
+    --rihlah-surface-alt: #162620;
+    --rihlah-border: #23362e;
+    --rihlah-border-strong: #324c41;
+    --rihlah-ink: #f2efe9;
+    --rihlah-ink-muted: #a3b3ac;
+
+    /* Brand — Luminous Jade & Warm Gold */
+    --rihlah-brand: #2f9e7e;
+    --rihlah-brand-hover: #3ab390;
+    --rihlah-brand-soft: #132d25;
+    --rihlah-brand-ink: #071410;
+
+    --rihlah-gold: #d9b36c;
+    --rihlah-gold-soft: #2a2315;
+    --rihlah-gold-ink: #f0d7a3;
+
+    /* Flux UI accent overrides */
+    --color-accent: #2f9e7e;
+    --color-accent-content: #6ad3b2;
+    --color-accent-foreground: #071410;
+
+    --rihlah-sim-track: #213830;
+    --rihlah-sim-active: #e0bf7e;
+    --rihlah-pattern-opacity: 0.065;
+}
+
+@theme inline {
+    --color-canvas: var(--rihlah-canvas);
+    --color-surface: var(--rihlah-surface);
+    --color-surface-alt: var(--rihlah-surface-alt);
+    --color-hairline: var(--rihlah-border);
+    --color-hairline-strong: var(--rihlah-border-strong);
+    --color-ink: var(--rihlah-ink);
+    --color-ink-muted: var(--rihlah-ink-muted);
+    --color-brand: var(--rihlah-brand);
+    --color-brand-hover: var(--rihlah-brand-hover);
+    --color-brand-soft: var(--rihlah-brand-soft);
+    --color-brand-ink: var(--rihlah-brand-ink);
+    --color-gold: var(--rihlah-gold);
+    --color-gold-soft: var(--rihlah-gold-soft);
+    --color-gold-ink: var(--rihlah-gold-ink);
+}
+
+body {
+    background-color: var(--rihlah-canvas);
+    color: var(--rihlah-ink);
 }
 
 html[lang="ar"] body {
     font-family: var(--font-arabic-ui);
 }
 
+html[lang="ar"] .font-display {
+    font-family: var(--font-arabic-ui);
+    letter-spacing: 0;
+}
+
 .font-arabic-script {
     font-family: var(--font-arabic-script);
-    line-height: 2.2;
+    line-height: 2.15;
+}
+
+/* Pure CSS subtle Islamic 8-point geometric lattice */
+.bg-geometric-pattern {
+    background-image: url("data:image/svg+xml,%3Csvg width='72' height='72' viewBox='0 0 72 72' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23b58432' stroke-width='0.9'%3E%3Cpath d='M36 4 L44 28 L68 36 L44 44 L36 68 L28 44 L4 36 L28 28 Z'/%3E%3Crect x='20' y='20' width='32' height='32' transform='rotate(45 36 36)'/%3E%3Ccircle cx='36' cy='36' r='6'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 72px 72px;
+    opacity: var(--rihlah-pattern-opacity);
 }

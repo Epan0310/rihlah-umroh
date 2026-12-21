@@ -1,7 +1,7 @@
-@props(['padding' => 'p-5 sm:p-6'])
+@props(['padding' => 'p-6 sm:p-7'])
 
 <div {{ $attributes->merge([
-    'class' => "rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-xs transition-colors dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 {$padding}",
+    'class' => "rounded-2xl border border-hairline bg-surface text-ink shadow-[0_1px_2px_rgba(22,33,29,0.04)] transition-colors duration-200 dark:shadow-none {$padding}",
 ]) }}>
     {{ $slot }}
 </div>
