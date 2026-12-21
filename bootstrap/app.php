@@ -1,11 +1,12 @@
 <?php
 
+use App\Http\Middleware\EnsureUserHasRole;
+use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
-use App\Http\Middleware\SecurityHeaders;
-use App\Http\Middleware\SetLocale;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -18,7 +19,19 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'set-locale' => SetLocale::class,
+            'role' => EnsureUserHasRole::class,
         ]);
+
+        $middleware->redirectGuestsTo(function (Request $request) {
+            $locale = $request->route('locale');
+
+            if (!is_string($locale) || !in_array($locale, ['id', 'en', 'ar'], true)) {
+                $defaultLocale = config('app.locale', 'id');
+                $locale = in_array($defaultLocale, ['id', 'en', 'ar'], true) ? $defaultLocale : 'id';
+            }
+
+            return url("/{$locale}/login");
+        });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
