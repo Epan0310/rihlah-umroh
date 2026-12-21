@@ -104,9 +104,13 @@ new class extends Component {
 
     public function render()
     {
+        $title = $this->isValid
+            ? __('auth.invite_title')
+            : __('auth.invite_invalid_title');
+
         return $this->view()
             ->layout('layouts.app')
-            ->title(__('auth.invite_title') . ' — ' . __('ui.brand_wordmark'));
+            ->title($title . ' — ' . __('ui.brand_wordmark'));
     }
 };
 ?>

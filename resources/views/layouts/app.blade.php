@@ -27,6 +27,12 @@
 
 <body
     class="min-h-screen bg-canvas font-sans text-ink antialiased transition-colors duration-200 selection:bg-primary selection:text-primary-ink">
+    @php
+        $homeUrl = route('home', ['locale' => app()->getLocale()]);
+        $authTargetRoute = auth()->check() && auth()->user()->role?->slug === 'jamaah' ? 'portal' : 'dashboard';
+        $authTargetLabel = auth()->check() && auth()->user()->role?->slug === 'jamaah' ? __('auth.portal_eyebrow') : __('auth.dashboard_eyebrow');
+    @endphp
+
     <header x-data="{ scrolled: false, mobileOpen: false }" x-init="scrolled = window.scrollY > 24"
         @scroll.window="scrolled = window.scrollY > 24" :class="scrolled
             ? 'bg-canvas/90 backdrop-blur-md border-hairline'
@@ -36,9 +42,11 @@
             {{-- Left Nav (Desktop) / Menu Toggle (Mobile) --}}
             <div class="flex items-center justify-start">
                 <nav aria-label="Primary" class="hidden items-center gap-7 text-[13px] font-medium text-ink/80 lg:flex">
-                    <a href="#destinasi" class="transition-colors hover:text-ink">{{ __('ui.nav.destinations') }}</a>
-                    <a href="#paket" class="transition-colors hover:text-ink">{{ __('ui.nav.packages') }}</a>
-                    <a href="#alur" class="transition-colors hover:text-ink">{{ __('ui.nav.how') }}</a>
+                    <a href="{{ $homeUrl }}#destinasi"
+                        class="transition-colors hover:text-ink">{{ __('ui.nav.destinations') }}</a>
+                    <a href="{{ $homeUrl }}#paket"
+                        class="transition-colors hover:text-ink">{{ __('ui.nav.packages') }}</a>
+                    <a href="{{ $homeUrl }}#alur" class="transition-colors hover:text-ink">{{ __('ui.nav.how') }}</a>
                 </nav>
 
                 <button type="button" @click="mobileOpen = !mobileOpen"
@@ -57,8 +65,7 @@
 
             {{-- Centered Editorial Wordmark --}}
             <div class="flex justify-center">
-                <a href="{{ route('home', ['locale' => app()->getLocale()]) }}"
-                    class="flex flex-col items-center leading-none">
+                <a href="{{ $homeUrl }}" class="flex flex-col items-center leading-none">
                     <span class="font-display text-2xl tracking-[0.22em] text-ink sm:text-[27px] rtl:tracking-normal">
                         {{ __('ui.brand_wordmark') }}
                     </span>
@@ -71,7 +78,7 @@
 
             {{-- Right Utility Cluster --}}
             <div class="flex items-center justify-end gap-1.5 sm:gap-3">
-                <a href="#simulasi"
+                <a href="{{ $homeUrl }}#simulasi"
                     class="hidden text-[13px] font-medium text-ink/80 transition-colors hover:text-ink xl:inline-block">
                     {{ __('ui.nav.simulation') }}
                 </a>
@@ -105,15 +112,14 @@
                         <flux:menu.item icon="moon" x-on:click="$flux.appearance = 'dark'">{{ __('ui.theme.dark') }}
                         </flux:menu.item>
                         <flux:menu.item icon="computer-desktop" x-on:click="$flux.appearance = 'system'">
-                            {{ __('ui.theme.system') }}
-                        </flux:menu.item>
+                            {{ __('ui.theme.system') }}</flux:menu.item>
                     </flux:menu>
                 </flux:dropdown>
 
                 @auth
-                    <a href="{{ route(auth()->user()->role?->slug === 'jamaah' ? 'portal' : 'dashboard', ['locale' => app()->getLocale()]) }}"
+                    <a href="{{ route($authTargetRoute, ['locale' => app()->getLocale()]) }}"
                         class="hidden text-[12px] font-medium text-ink/80 transition-colors hover:text-ink sm:inline-block">
-                        {{ auth()->user()->role?->slug === 'jamaah' ? __('auth.portal_eyebrow') : __('auth.dashboard_eyebrow') }}
+                        {{ $authTargetLabel }}
                     </a>
                 @else
                     <a href="{{ route('login', ['locale' => app()->getLocale()]) }}"
@@ -122,7 +128,7 @@
                     </a>
                 @endauth
 
-                <x-ui.button href="#konsultasi" size="sm" class="hidden sm:inline-flex">
+                <x-ui.button href="{{ $homeUrl }}#konsultasi" size="sm" class="hidden sm:inline-flex">
                     {{ __('ui.nav.cta') }}
                 </x-ui.button>
             </div>
@@ -132,13 +138,18 @@
         <div x-show="mobileOpen" x-cloak x-transition.opacity.duration.150ms
             class="border-t border-hairline bg-surface px-5 py-5 lg:hidden">
             <nav class="flex flex-col gap-3.5 text-sm font-medium text-ink">
-                <a @click="mobileOpen = false" href="#destinasi">{{ __('ui.nav.destinations') }}</a>
-                <a @click="mobileOpen = false" href="#paket">{{ __('ui.nav.packages') }}</a>
-                <a @click="mobileOpen = false" href="#simulasi">{{ __('ui.nav.simulation') }}</a>
-                <a @click="mobileOpen = false"
-                    href="{{ route('login', ['locale' => app()->getLocale()]) }}">{{ __('ui.nav.login') }}</a>
-                <a @click="mobileOpen = false" href="#alur">{{ __('ui.nav.how') }}</a>
-                <x-ui.button @click="mobileOpen = false" href="#konsultasi" class="mt-2 w-full">
+                <a @click="mobileOpen = false" href="{{ $homeUrl }}#destinasi">{{ __('ui.nav.destinations') }}</a>
+                <a @click="mobileOpen = false" href="{{ $homeUrl }}#paket">{{ __('ui.nav.packages') }}</a>
+                <a @click="mobileOpen = false" href="{{ $homeUrl }}#simulasi">{{ __('ui.nav.simulation') }}</a>
+                <a @click="mobileOpen = false" href="{{ $homeUrl }}#alur">{{ __('ui.nav.how') }}</a>
+                @auth
+                    <a @click="mobileOpen = false"
+                        href="{{ route($authTargetRoute, ['locale' => app()->getLocale()]) }}">{{ $authTargetLabel }}</a>
+                @else
+                    <a @click="mobileOpen = false"
+                        href="{{ route('login', ['locale' => app()->getLocale()]) }}">{{ __('ui.nav.login') }}</a>
+                @endauth
+                <x-ui.button @click="mobileOpen = false" href="{{ $homeUrl }}#konsultasi" class="mt-2 w-full">
                     {{ __('ui.nav.cta') }}
                 </x-ui.button>
             </nav>
@@ -161,34 +172,33 @@
 
                 <div class="text-start">
                     <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
-                        {{ __('ui.footer.col_explore') }}
-                    </h3>
+                        {{ __('ui.footer.col_explore') }}</h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
-                        <li><a href="#destinasi"
+                        <li><a href="{{ $homeUrl }}#destinasi"
                                 class="transition-colors hover:text-ink">{{ __('ui.nav.destinations') }}</a></li>
-                        <li><a href="#paket" class="transition-colors hover:text-ink">{{ __('ui.nav.packages') }}</a>
-                        </li>
-                        <li><a href="#simulasi"
+                        <li><a href="{{ $homeUrl }}#paket"
+                                class="transition-colors hover:text-ink">{{ __('ui.nav.packages') }}</a></li>
+                        <li><a href="{{ $homeUrl }}#simulasi"
                                 class="transition-colors hover:text-ink">{{ __('ui.nav.simulation') }}</a></li>
-                        <li><a href="#alur" class="transition-colors hover:text-ink">{{ __('ui.nav.how') }}</a></li>
+                        <li><a href="{{ $homeUrl }}#alur"
+                                class="transition-colors hover:text-ink">{{ __('ui.nav.how') }}</a></li>
                     </ul>
                 </div>
 
                 <div class="text-start">
                     <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
-                        {{ __('ui.footer.col_info') }}
-                    </h3>
+                        {{ __('ui.footer.col_info') }}</h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
                         @foreach (__('ui.footer.info_links') as $linkLabel)
-                            <li><a href="#konsultasi" class="transition-colors hover:text-ink">{{ $linkLabel }}</a></li>
+                            <li><a href="{{ $homeUrl }}#konsultasi"
+                                    class="transition-colors hover:text-ink">{{ $linkLabel }}</a></li>
                         @endforeach
                     </ul>
                 </div>
 
                 <div class="text-start">
                     <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
-                        {{ __('ui.footer.col_contact') }}
-                    </h3>
+                        {{ __('ui.footer.col_contact') }}</h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
                         <li><span dir="ltr" class="inline-block font-mono text-xs">+62 800-0000-0000</span></li>
                         <li><span dir="ltr" class="inline-block text-xs">concierge@rihlah-travel.example</span></li>
