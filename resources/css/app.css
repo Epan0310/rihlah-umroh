@@ -1,9 +1,58 @@
-@import 'tailwindcss';
+@import "tailwindcss";
+@import "../../vendor/livewire/flux/dist/flux.css";
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+    --font-arabic-ui: "Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+    --font-arabic-script:
+        "Scheherazade New", "Amiri", "Noto Naskh Arabic", serif;
+
+    --color-brand-50: #ecfdf5;
+    --color-brand-100: #d1fae5;
+    --color-brand-500: #059669;
+    --color-brand-600: #047857;
+    --color-brand-700: #065f46;
+    --color-brand-800: #064e3b;
+    --color-brand-900: #022c22;
+
+    --color-accent-500: #b45309;
+    --color-accent-600: #92400e;
+}
+
+:root {
+    --rihlah-surface: #ffffff;
+    --rihlah-surface-muted: #f8fafc;
+    --rihlah-border: #e2e8f0;
+    --rihlah-text: #0f172a;
+    --rihlah-text-muted: #475569;
+    --rihlah-sim-bg: #f1f5f9;
+    --rihlah-sim-track: #cbd5e1;
+    --rihlah-sim-active: #047857;
+}
+
+.dark {
+    --rihlah-surface: #0f172a;
+    --rihlah-surface-muted: #1e293b;
+    --rihlah-border: #334155;
+    --rihlah-text: #f1f5f9;
+    --rihlah-text-muted: #cbd5e1;
+    --rihlah-sim-bg: #1e293b;
+    --rihlah-sim-track: #475569;
+    --rihlah-sim-active: #34d399;
+}
+
+html[lang="ar"] body {
+    font-family: var(--font-arabic-ui);
+}
+
+.font-arabic-script {
+    font-family: var(--font-arabic-script);
+    line-height: 2.2;
 }
