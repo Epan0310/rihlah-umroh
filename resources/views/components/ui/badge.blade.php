@@ -1,16 +1,15 @@
-@props(['variant' => 'brand'])
+@props(['variant' => 'muted'])
 
 @php
     $styles = match ($variant) {
-        'gold' => 'border-gold/35 bg-gold-soft text-gold-ink',
-        'neutral' => 'border-hairline bg-surface-alt text-ink-muted',
-        'dark-gold' => 'border-[#d9b36c]/40 bg-[#d9b36c]/15 text-[#f0d7a3]',
-        default => 'border-brand/20 bg-brand-soft text-brand dark:text-[#6ad3b2]',
+        'dark' => 'border-white/15 bg-white/10 text-[#e8e1d7]',
+        'ink' => 'border-hairline-strong bg-transparent text-ink',
+        default => 'border-hairline bg-surface-alt/70 text-ink-muted',
     };
 @endphp
 
 <span {{ $attributes->merge([
-    'class' => "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold tracking-wide {$styles}",
+    'class' => "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] {$styles}",
 ]) }}>
     {{ $slot }}
 </span>

@@ -5,113 +5,126 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title ?? __('ui.brand_name') . ' — ' . __('ui.brand_sub') }}</title>
+    <title>{{ $title ?? __('ui.page_title') }}</title>
 
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=cormorant-garamond:500,600,700|plus-jakarta-sans:400,500,600,700|noto-sans-arabic:400,500,600,700|scheherazade-new:400,700" rel="stylesheet" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=Noto+Sans+Arabic:wght@400;500;600&family=Scheherazade+New:wght@400;700&display=swap"
+        rel="stylesheet">
 
     <script>
         try {
-            if (! localStorage.getItem('flux.appearance')) {
+            if (!localStorage.getItem('flux.appearance')) {
                 localStorage.setItem('flux.appearance', 'light');
             }
-        } catch (e) {}
+        } catch (e) { }
     </script>
 
     @fluxAppearance
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="min-h-screen bg-canvas font-sans text-ink antialiased transition-colors duration-200 selection:bg-gold-soft selection:text-gold-ink">
-    <header
-        x-data="{ mobileOpen: false }"
-        class="sticky top-0 z-40 border-b border-hairline/80 bg-[#faf8f4]/90 backdrop-blur-md transition-colors dark:bg-[#09110e]/90"
-    >
-        <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-            {{-- Bespoke Rihlah Geometric Emblem --}}
-            <a href="{{ route('home', ['locale' => app()->getLocale()]) }}" class="group flex items-center gap-3 text-start">
-                <span class="relative inline-flex size-10 items-center justify-center rounded-xl border border-gold/40 bg-[#0b4a3b] text-[#d9b36c] shadow-xs transition-transform duration-200 group-hover:scale-105 dark:bg-[#132d25]">
-                    <svg class="size-6" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                        <path d="M16 3.5 L19.8 11.4 L28.5 12.6 L22.2 18.8 L23.8 27.5 L16 23.4 L8.2 27.5 L9.8 18.8 L3.5 12.6 L12.2 11.4 Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" opacity="0.45"/>
-                        <path d="M16 6.5 C12.4 9.5 10.5 12.8 10.5 16.5 C10.5 19.8 12.9 22.5 16 22.5 C19.1 22.5 21.5 19.8 21.5 16.5 C21.5 12.8 19.6 9.5 16 6.5 Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-                        <circle cx="16" cy="15.5" r="2.2" fill="currentColor"/>
+
+<body
+    class="min-h-screen bg-canvas font-sans text-ink antialiased transition-colors duration-200 selection:bg-primary selection:text-primary-ink">
+    <header x-data="{ scrolled: false, mobileOpen: false }" x-init="scrolled = window.scrollY > 24"
+        @scroll.window="scrolled = window.scrollY > 24" :class="scrolled
+            ? 'bg-canvas/90 backdrop-blur-md border-hairline'
+            : 'bg-canvas/40 backdrop-blur-[6px] border-ink/5'"
+        class="fixed inset-x-0 top-0 z-40 border-b transition-all duration-300">
+        <div class="mx-auto grid h-18 max-w-[1320px] grid-cols-3 items-center px-5 sm:px-8">
+            {{-- Left Nav (Desktop) / Menu Toggle (Mobile) --}}
+            <div class="flex items-center justify-start">
+                <nav aria-label="Primary" class="hidden items-center gap-7 text-[13px] font-medium text-ink/80 lg:flex">
+                    <a href="#destinasi" class="transition-colors hover:text-ink">{{ __('ui.nav.destinations') }}</a>
+                    <a href="#paket" class="transition-colors hover:text-ink">{{ __('ui.nav.packages') }}</a>
+                    <a href="#alur" class="transition-colors hover:text-ink">{{ __('ui.nav.how') }}</a>
+                </nav>
+
+                <button type="button" @click="mobileOpen = !mobileOpen"
+                    class="inline-flex size-9 items-center justify-center rounded-lg border border-hairline text-ink lg:hidden"
+                    aria-label="Menu">
+                    <svg x-show="!mobileOpen" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.6">
+                        <path stroke-linecap="round" d="M4 8h16M4 16h16" />
                     </svg>
-                </span>
-                <span class="flex flex-col leading-tight">
-                    <span class="font-display text-xl font-semibold tracking-tight text-ink sm:text-2xl">{{ __('ui.brand_name') }}</span>
-                    <span class="hidden text-[10px] font-medium uppercase tracking-[0.14em] text-gold-ink sm:block">{{ __('ui.brand_sub') }}</span>
-                </span>
-            </a>
+                    <svg x-show="mobileOpen" x-cloak class="size-4" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.6">
+                        <path stroke-linecap="round" d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                </button>
+            </div>
 
-            {{-- Desktop Nav --}}
-            <nav aria-label="Primary" class="hidden items-center gap-6 text-sm font-medium text-ink-muted lg:flex">
-                <a href="#paket" class="transition-colors hover:text-brand dark:hover:text-[#6ad3b2]">{{ __('ui.nav.packages') }}</a>
-                <a href="#destinasi" class="transition-colors hover:text-brand dark:hover:text-[#6ad3b2]">{{ __('ui.nav.destinations') }}</a>
-                <a href="#simulasi" class="transition-colors hover:text-brand dark:hover:text-[#6ad3b2]">{{ __('ui.nav.simulation') }}</a>
-                <a href="#alur" class="transition-colors hover:text-brand dark:hover:text-[#6ad3b2]">{{ __('ui.nav.how') }}</a>
-            </nav>
+            {{-- Centered Editorial Wordmark --}}
+            <div class="flex justify-center">
+                <a href="{{ route('home', ['locale' => app()->getLocale()]) }}"
+                    class="flex flex-col items-center leading-none">
+                    <span class="font-display text-2xl tracking-[0.22em] text-ink sm:text-[27px] rtl:tracking-normal">
+                        {{ __('ui.brand_wordmark') }}
+                    </span>
+                    <span
+                        class="mt-1 hidden text-[8px] font-medium uppercase tracking-[0.28em] text-ink-muted sm:block rtl:tracking-normal">
+                        {{ __('ui.brand_sub') }}
+                    </span>
+                </a>
+            </div>
 
-            {{-- Actions --}}
-            <div class="flex items-center gap-2">
+            {{-- Right Utility Cluster --}}
+            <div class="flex items-center justify-end gap-1.5 sm:gap-3">
+                <a href="#simulasi"
+                    class="hidden text-[13px] font-medium text-ink/80 transition-colors hover:text-ink xl:inline-block">
+                    {{ __('ui.nav.simulation') }}
+                </a>
+
                 {{-- Language Switcher --}}
                 <flux:dropdown position="bottom" align="end">
-                    <flux:button variant="ghost" size="sm" icon="globe-alt" aria-label="{{ __('ui.lang.label') }}" class="text-ink-muted hover:text-ink">
-                        <span class="text-xs font-semibold">{{ strtoupper(app()->getLocale()) }}</span>
+                    <flux:button variant="ghost" size="sm" aria-label="{{ __('ui.lang.label') }}"
+                        class="px-2 text-[12px] font-medium text-ink/80 hover:text-ink">
+                        {{ strtoupper(app()->getLocale()) }}
                     </flux:button>
                     <flux:menu>
-                        <flux:menu.item href="{{ route('home', ['locale' => 'id']) }}">{{ __('ui.lang.id') }} (ID)</flux:menu.item>
-                        <flux:menu.item href="{{ route('home', ['locale' => 'en']) }}">{{ __('ui.lang.en') }} (EN)</flux:menu.item>
-                        <flux:menu.item href="{{ route('home', ['locale' => 'ar']) }}">{{ __('ui.lang.ar') }} (AR)</flux:menu.item>
+                        <flux:menu.item href="{{ route('home', ['locale' => 'id']) }}">{{ __('ui.lang.id') }} (ID)
+                        </flux:menu.item>
+                        <flux:menu.item href="{{ route('home', ['locale' => 'en']) }}">{{ __('ui.lang.en') }} (EN)
+                        </flux:menu.item>
+                        <flux:menu.item href="{{ route('home', ['locale' => 'ar']) }}">{{ __('ui.lang.ar') }} (AR)
+                        </flux:menu.item>
                     </flux:menu>
                 </flux:dropdown>
 
                 {{-- Theme Switcher --}}
                 <flux:dropdown position="bottom" align="end" x-data>
-                    <flux:button variant="ghost" size="sm" aria-label="{{ __('ui.theme.toggle') }}" class="text-ink-muted hover:text-ink">
-                        <flux:icon name="sun" variant="mini" class="block dark:hidden" />
-                        <flux:icon name="moon" variant="mini" class="hidden dark:block" />
+                    <flux:button variant="ghost" size="sm" aria-label="{{ __('ui.theme.toggle') }}"
+                        class="px-2 text-ink/80 hover:text-ink">
+                        <flux:icon name="sun" variant="mini" class="block size-4 dark:hidden" />
+                        <flux:icon name="moon" variant="mini" class="hidden size-4 dark:block" />
                     </flux:button>
                     <flux:menu>
-                        <flux:menu.item icon="sun" x-on:click="$flux.appearance = 'light'">{{ __('ui.theme.light') }}</flux:menu.item>
-                        <flux:menu.item icon="moon" x-on:click="$flux.appearance = 'dark'">{{ __('ui.theme.dark') }}</flux:menu.item>
-                        <flux:menu.item icon="computer-desktop" x-on:click="$flux.appearance = 'system'">{{ __('ui.theme.system') }}</flux:menu.item>
+                        <flux:menu.item icon="sun" x-on:click="$flux.appearance = 'light'">{{ __('ui.theme.light') }}
+                        </flux:menu.item>
+                        <flux:menu.item icon="moon" x-on:click="$flux.appearance = 'dark'">{{ __('ui.theme.dark') }}
+                        </flux:menu.item>
+                        <flux:menu.item icon="computer-desktop" x-on:click="$flux.appearance = 'system'">
+                            {{ __('ui.theme.system') }}</flux:menu.item>
                     </flux:menu>
                 </flux:dropdown>
 
                 <x-ui.button href="#konsultasi" size="sm" class="hidden sm:inline-flex">
-                    {{ __('ui.nav.consultation') }}
+                    {{ __('ui.nav.cta') }}
                 </x-ui.button>
-
-                {{-- Mobile Menu Toggle --}}
-                <button
-                    type="button"
-                    @click="mobileOpen = !mobileOpen"
-                    class="inline-flex size-9 items-center justify-center rounded-lg border border-hairline text-ink-muted transition-colors hover:bg-surface-alt hover:text-ink lg:hidden"
-                    aria-label="Menu"
-                >
-                    <svg x-show="!mobileOpen" class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                        <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/>
-                    </svg>
-                    <svg x-show="mobileOpen" x-cloak class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                        <path stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>
-                    </svg>
-                </button>
             </div>
         </div>
 
         {{-- Mobile Drawer --}}
-        <div
-            x-show="mobileOpen"
-            x-cloak
-            x-transition.opacity.duration.150ms
-            class="border-t border-hairline bg-surface px-4 py-4 lg:hidden"
-        >
-            <nav class="flex flex-col gap-3 text-sm font-medium text-ink">
-                <a @click="mobileOpen = false" href="#paket" class="py-1.5">{{ __('ui.nav.packages') }}</a>
-                <a @click="mobileOpen = false" href="#destinasi" class="py-1.5">{{ __('ui.nav.destinations') }}</a>
-                <a @click="mobileOpen = false" href="#simulasi" class="py-1.5">{{ __('ui.nav.simulation') }}</a>
-                <a @click="mobileOpen = false" href="#alur" class="py-1.5">{{ __('ui.nav.how') }}</a>
+        <div x-show="mobileOpen" x-cloak x-transition.opacity.duration.150ms
+            class="border-t border-hairline bg-surface px-5 py-5 lg:hidden">
+            <nav class="flex flex-col gap-3.5 text-sm font-medium text-ink">
+                <a @click="mobileOpen = false" href="#destinasi">{{ __('ui.nav.destinations') }}</a>
+                <a @click="mobileOpen = false" href="#paket">{{ __('ui.nav.packages') }}</a>
+                <a @click="mobileOpen = false" href="#simulasi">{{ __('ui.nav.simulation') }}</a>
+                <a @click="mobileOpen = false" href="#alur">{{ __('ui.nav.how') }}</a>
                 <x-ui.button @click="mobileOpen = false" href="#konsultasi" class="mt-2 w-full">
-                    {{ __('ui.nav.consultation') }}
+                    {{ __('ui.nav.cta') }}
                 </x-ui.button>
             </nav>
         </div>
@@ -121,54 +134,53 @@
         {{ $slot }}
     </main>
 
-    <footer class="border-t border-hairline bg-surface-alt/70 pt-14 pb-8 transition-colors">
-        <div class="mx-auto max-w-6xl px-4 sm:px-6">
-            <div class="grid gap-10 pb-10 sm:grid-cols-2 lg:grid-cols-4">
+    <footer class="border-t border-hairline bg-surface pt-16 pb-10">
+        <div class="mx-auto max-w-[1320px] px-5 sm:px-8">
+            <div class="grid gap-10 pb-12 sm:grid-cols-2 lg:grid-cols-4">
                 <div class="space-y-4 text-start">
-                    <div class="flex items-center gap-2.5">
-                        <span class="inline-flex size-8 items-center justify-center rounded-lg bg-[#0b4a3b] text-[#d9b36c] dark:bg-[#132d25]">
-                            <svg class="size-5" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                                <path d="M16 6.5 C12.4 9.5 10.5 12.8 10.5 16.5 C10.5 19.8 12.9 22.5 16 22.5 C19.1 22.5 21.5 19.8 21.5 16.5 C21.5 12.8 19.6 9.5 16 6.5 Z" stroke="currentColor" stroke-width="1.8"/>
-                                <circle cx="16" cy="15.5" r="2.2" fill="currentColor"/>
-                            </svg>
-                        </span>
-                        <span class="font-display text-2xl font-semibold text-ink">{{ __('ui.brand_name') }}</span>
-                    </div>
-                    <p class="text-sm leading-relaxed text-ink-muted">{{ __('ui.footer.about') }}</p>
-                    <p class="text-xs italic text-gold-ink">{{ __('ui.tagline') }}</p>
+                    <span class="font-display text-2xl tracking-[0.22em] text-ink rtl:tracking-normal">
+                        {{ __('ui.brand_wordmark') }}
+                    </span>
+                    <p class="max-w-xs text-sm leading-relaxed text-ink-muted">{{ __('ui.footer.about') }}</p>
                 </div>
 
                 <div class="text-start">
-                    <h3 class="text-xs font-bold uppercase tracking-[0.14em] text-ink">{{ __('ui.footer.col_explore') }}</h3>
+                    <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
+                        {{ __('ui.footer.col_explore') }}</h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
-                        <li><a href="#paket" class="hover:text-brand dark:hover:text-[#6ad3b2]">{{ __('ui.nav.packages') }}</a></li>
-                        <li><a href="#destinasi" class="hover:text-brand dark:hover:text-[#6ad3b2]">{{ __('ui.nav.destinations') }}</a></li>
-                        <li><a href="#simulasi" class="hover:text-brand dark:hover:text-[#6ad3b2]">{{ __('ui.nav.simulation') }}</a></li>
-                        <li><a href="#alur" class="hover:text-brand dark:hover:text-[#6ad3b2]">{{ __('ui.nav.how') }}</a></li>
+                        <li><a href="#destinasi"
+                                class="transition-colors hover:text-ink">{{ __('ui.nav.destinations') }}</a></li>
+                        <li><a href="#paket" class="transition-colors hover:text-ink">{{ __('ui.nav.packages') }}</a>
+                        </li>
+                        <li><a href="#simulasi"
+                                class="transition-colors hover:text-ink">{{ __('ui.nav.simulation') }}</a></li>
+                        <li><a href="#alur" class="transition-colors hover:text-ink">{{ __('ui.nav.how') }}</a></li>
                     </ul>
                 </div>
 
                 <div class="text-start">
-                    <h3 class="text-xs font-bold uppercase tracking-[0.14em] text-ink">{{ __('ui.footer.col_info') }}</h3>
+                    <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
+                        {{ __('ui.footer.col_info') }}</h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
                         @foreach (__('ui.footer.info_links') as $linkLabel)
-                            <li><a href="#konsultasi" class="hover:text-brand dark:hover:text-[#6ad3b2]">{{ $linkLabel }}</a></li>
+                            <li><a href="#konsultasi" class="transition-colors hover:text-ink">{{ $linkLabel }}</a></li>
                         @endforeach
                     </ul>
                 </div>
 
                 <div class="text-start">
-                    <h3 class="text-xs font-bold uppercase tracking-[0.14em] text-ink">{{ __('ui.footer.col_contact') }}</h3>
+                    <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
+                        {{ __('ui.footer.col_contact') }}</h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
-                        <li><span dir="ltr" class="inline-block font-mono">+62 800-0000-0000</span></li>
-                        <li><span dir="ltr" class="inline-block">info@rihlah-travel.example</span></li>
-                        <li>Indonesia · ID / EN / AR</li>
+                        <li><span dir="ltr" class="inline-block font-mono text-xs">+62 800-0000-0000</span></li>
+                        <li><span dir="ltr" class="inline-block text-xs">concierge@rihlah-travel.example</span></li>
+                        <li class="text-xs">Indonesia · ID / EN / AR</li>
                     </ul>
                 </div>
             </div>
 
-            <div class="border-t border-hairline pt-6 text-center text-xs text-ink-muted sm:flex sm:items-center sm:justify-between sm:text-start">
-                <p>&copy; {{ date('Y') }} {{ __('ui.brand_name') }} — {{ __('ui.brand_sub') }}.</p>
+            <div class="border-t border-hairline pt-6 text-xs text-ink-soft sm:flex sm:items-center sm:justify-between">
+                <p>&copy; {{ date('Y') }} {{ __('ui.brand_wordmark') }}. All rights reserved.</p>
                 <p class="mt-2 max-w-xl sm:mt-0 sm:text-end">{{ __('ui.footer.disclaimer') }}</p>
             </div>
         </div>
@@ -176,4 +188,5 @@
 
     @fluxScripts
 </body>
+
 </html>
