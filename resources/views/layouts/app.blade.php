@@ -105,9 +105,22 @@
                         <flux:menu.item icon="moon" x-on:click="$flux.appearance = 'dark'">{{ __('ui.theme.dark') }}
                         </flux:menu.item>
                         <flux:menu.item icon="computer-desktop" x-on:click="$flux.appearance = 'system'">
-                            {{ __('ui.theme.system') }}</flux:menu.item>
+                            {{ __('ui.theme.system') }}
+                        </flux:menu.item>
                     </flux:menu>
                 </flux:dropdown>
+
+                @auth
+                    <a href="{{ route(auth()->user()->role?->slug === 'jamaah' ? 'portal' : 'dashboard', ['locale' => app()->getLocale()]) }}"
+                        class="hidden text-[12px] font-medium text-ink/80 transition-colors hover:text-ink sm:inline-block">
+                        {{ auth()->user()->role?->slug === 'jamaah' ? __('auth.portal_eyebrow') : __('auth.dashboard_eyebrow') }}
+                    </a>
+                @else
+                    <a href="{{ route('login', ['locale' => app()->getLocale()]) }}"
+                        class="hidden text-[12px] font-medium text-ink/80 transition-colors hover:text-ink sm:inline-block">
+                        {{ __('ui.nav.login') }}
+                    </a>
+                @endauth
 
                 <x-ui.button href="#konsultasi" size="sm" class="hidden sm:inline-flex">
                     {{ __('ui.nav.cta') }}
@@ -122,6 +135,8 @@
                 <a @click="mobileOpen = false" href="#destinasi">{{ __('ui.nav.destinations') }}</a>
                 <a @click="mobileOpen = false" href="#paket">{{ __('ui.nav.packages') }}</a>
                 <a @click="mobileOpen = false" href="#simulasi">{{ __('ui.nav.simulation') }}</a>
+                <a @click="mobileOpen = false"
+                    href="{{ route('login', ['locale' => app()->getLocale()]) }}">{{ __('ui.nav.login') }}</a>
                 <a @click="mobileOpen = false" href="#alur">{{ __('ui.nav.how') }}</a>
                 <x-ui.button @click="mobileOpen = false" href="#konsultasi" class="mt-2 w-full">
                     {{ __('ui.nav.cta') }}
@@ -146,7 +161,8 @@
 
                 <div class="text-start">
                     <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
-                        {{ __('ui.footer.col_explore') }}</h3>
+                        {{ __('ui.footer.col_explore') }}
+                    </h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
                         <li><a href="#destinasi"
                                 class="transition-colors hover:text-ink">{{ __('ui.nav.destinations') }}</a></li>
@@ -160,7 +176,8 @@
 
                 <div class="text-start">
                     <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
-                        {{ __('ui.footer.col_info') }}</h3>
+                        {{ __('ui.footer.col_info') }}
+                    </h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
                         @foreach (__('ui.footer.info_links') as $linkLabel)
                             <li><a href="#konsultasi" class="transition-colors hover:text-ink">{{ $linkLabel }}</a></li>
@@ -170,7 +187,8 @@
 
                 <div class="text-start">
                     <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
-                        {{ __('ui.footer.col_contact') }}</h3>
+                        {{ __('ui.footer.col_contact') }}
+                    </h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
                         <li><span dir="ltr" class="inline-block font-mono text-xs">+62 800-0000-0000</span></li>
                         <li><span dir="ltr" class="inline-block text-xs">concierge@rihlah-travel.example</span></li>
