@@ -15,6 +15,12 @@ Route::prefix('{locale}')
     ->group(function () {
         Route::livewire('/', 'pages::home')->name('home');
 
+        Route::livewire('/paket/{slug}', 'pages::package-detail')
+            ->name('packages.show');
+
+        Route::livewire('/pembayaran/{code}', 'pages::payment')
+            ->name('payment.show');
+
         Route::livewire('/login', 'pages::login')->name('login');
         Route::livewire('/invite/{token}', 'pages::invite-accept')->name('invite.accept');
 

@@ -111,18 +111,7 @@ new class extends Component
                 'seats_left' => 'seats left',
                 'view_details' => 'View Details',
                 'no_packages' => 'No published packages yet. Add or publish a package from the Admin Console.',
-                'next_departure' => 'Next departure',
-                'hotel_makkah' => 'Makkah Hotel',
-                'hotel_madinah' => 'Madinah Hotel',
-                'airline' => 'Airline',
-                'room_rates' => 'Room Options & Rates',
-                'highlights' => 'Highlights',
-                'inclusions' => 'Included',
-                'exclusions' => 'Not Included',
-                'itinerary' => 'Sample Itinerary',
-                'day' => 'Day',
                 'consult_package' => 'Inquire About This Program',
-                'close' => 'Close',
                 'quad' => 'Quad (4)',
                 'triple' => 'Triple (3)',
                 'double' => 'Double (2)',
@@ -194,18 +183,7 @@ new class extends Component
                 'seats_left' => 'مقاعد متاحة',
                 'view_details' => 'عرض التفاصيل',
                 'no_packages' => 'لا توجد برامج منشورة حالياً. يمكنك إضافتها من لوحة التحكم.',
-                'next_departure' => 'موعد المغادرة',
-                'hotel_makkah' => 'فندق مكة',
-                'hotel_madinah' => 'فندق المدينة',
-                'airline' => 'الطيران',
-                'room_rates' => 'خيارات الغرف والأسعار',
-                'highlights' => 'أبرز المزايا',
-                'inclusions' => 'يشمل البرنامج',
-                'exclusions' => 'لا يشمل',
-                'itinerary' => 'نموذج الجدول اليومي',
-                'day' => 'اليوم',
                 'consult_package' => 'استفسر عن هذا البرنامج',
-                'close' => 'إغلاق',
                 'quad' => 'رباعية (4)',
                 'triple' => 'ثلاثية (3)',
                 'double' => 'ثنائية (2)',
@@ -277,18 +255,7 @@ new class extends Component
                 'seats_left' => 'kursi tersisa',
                 'view_details' => 'Lihat Detail',
                 'no_packages' => 'Belum ada paket berstatus published. Tambahkan atau tayangkan paket dari Admin Console.',
-                'next_departure' => 'Keberangkatan terdekat',
-                'hotel_makkah' => 'Hotel Makkah',
-                'hotel_madinah' => 'Hotel Madinah',
-                'airline' => 'Maskapai',
-                'room_rates' => 'Pilihan Kamar & Harga',
-                'highlights' => 'Keunggulan',
-                'inclusions' => 'Sudah Termasuk',
-                'exclusions' => 'Belum Termasuk',
-                'itinerary' => 'Contoh Rencana Perjalanan',
-                'day' => 'Hari',
                 'consult_package' => 'Konsultasikan Program Ini',
-                'close' => 'Tutup',
                 'quad' => 'Quad (4)',
                 'triple' => 'Triple (3)',
                 'double' => 'Double (2)',
@@ -369,7 +336,7 @@ new class extends Component
             ->orderBy('sort_order')
             ->get();
 
-        $packages = Package::with(['translations', 'departures', 'itineraries'])
+        $packages = Package::with(['translations', 'departures'])
             ->where('status', 'published')
             ->orderByDesc('is_featured')
             ->orderBy('sort_order')
@@ -382,52 +349,6 @@ new class extends Component
             ->orderBy('sort_order')
             ->get();
 
-        $packagesPayload = $packages->map(function (Package $pkg) use ($locale) {
-            $tr = $pkg->translation($locale);
-            $dep = $pkg->departures->first();
-
-            return [
-                'id' => $pkg->id,
-                'slug' => $pkg->slug,
-                'tier' => strtoupper($pkg->tier),
-                'is_featured' => (bool) $pkg->is_featured,
-                'duration_days' => $pkg->duration_days,
-                'price_formatted' => $pkg->formattedPrice(),
-                'cover_url' => $pkg->coverImageUrl(),
-                'hotel_makkah' => $pkg->hotel_makkah ?: '—',
-                'hotel_madinah' => $pkg->hotel_madinah ?: '—',
-                'hotel_rating' => $pkg->hotel_rating,
-                'airline' => $pkg->airline ?: '—',
-                'name' => $tr?->name ?? $pkg->slug,
-                'subtitle' => $tr?->subtitle ?? '',
-                'summary' => $tr?->summary ?? '',
-                'highlights' => array_values($tr?->highlights ?? []),
-                'inclusions' => array_values($tr?->inclusions ?? []),
-                'exclusions' => array_values($tr?->exclusions ?? []),
-                'departure' => $dep ? [
-                    'code' => $dep->departure_code,
-                    'date' => $dep->departure_date?->format('d M Y'),
-                    'return_date' => $dep->return_date?->format('d M Y'),
-                    'remaining' => $dep->remainingSeats(),
-                    'quota_total' => $dep->quota_total,
-                    'price_quad' => 'Rp ' . number_format((int) $dep->price_quad, 0, ',', '.'),
-                    'price_triple' => $dep->price_triple ? 'Rp ' . number_format((int) $dep->price_triple, 0, ',', '.') : null,
-                    'price_double' => $dep->price_double ? 'Rp ' . number_format((int) $dep->price_double, 0, ',', '.') : null,
-                ] : null,
-                'itineraries' => $pkg->itineraries->map(function ($item) use ($locale) {
-                    $map = is_array($item->translations) ? $item->translations : [];
-                    $localized = $map[$locale] ?? $map['id'] ?? $map['en'] ?? [];
-
-                    return [
-                        'day_number' => $item->day_number,
-                        'city' => $item->city ?? '',
-                        'title' => $localized['title'] ?? '',
-                        'body' => $localized['body'] ?? '',
-                    ];
-                })->values()->all(),
-            ];
-        })->values()->all();
-
         $destinationCategories = $destinations->pluck('category')->filter()->unique()->values()->all();
 
         $brandWordmark = $getSetting('brand_wordmark', __('ui.brand_wordmark'));
@@ -438,7 +359,6 @@ new class extends Component
             't' => $this->labels($locale),
             'sections' => $sections,
             'packages' => $packages,
-            'packagesPayload' => $packagesPayload,
             'destinations' => $destinations,
             'destinationCategories' => $destinationCategories,
             'contactPhone' => $getSetting('contact_phone', '+62 800-0000-0000'),
@@ -450,28 +370,7 @@ new class extends Component
 };
 ?>
 
-<div
-    x-data="{
-        activePkg: null,
-        openPackage(id) {
-            const el = document.getElementById('rihlah-packages-json');
-            if (!el) return;
-            const list = JSON.parse(el.textContent || '[]');
-            this.activePkg = list.find(item => item.id === id) || null;
-        },
-        selectForConsult(id) {
-            $wire.set('leadPackageId', String(id));
-            this.activePkg = null;
-            this.$nextTick(() => {
-                document.getElementById('konsultasi')?.scrollIntoView({ behavior: 'smooth' });
-            });
-        }
-    }"
-    @keydown.escape.window="activePkg = null"
->
-    {{-- Data JSON aman untuk modal detail paket --}}
-    <script type="application/json" id="rihlah-packages-json">@json($packagesPayload)</script>
-
+<div>
     @foreach ($sections as $section)
         @php
             $eyebrow = $section->localized('eyebrow', $locale);
@@ -503,7 +402,7 @@ new class extends Component
                         class="absolute inset-0 h-full w-full scale-[1.01] object-cover object-center"
                     >
 
-                    {{-- Atmospheric Scrims (Menjaga sky/masjid tetap terang, teks tetap tajam) --}}
+                    {{-- Atmospheric Scrims --}}
                     <div class="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/55 via-black/15 to-transparent"></div>
                     <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080a0d]/92 via-[#080a0d]/35 to-transparent"></div>
                     <div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#080a0d]/65 via-[#080a0d]/15 to-transparent rtl:bg-gradient-to-l"></div>
@@ -623,12 +522,13 @@ new class extends Component
                                     @php
                                         $tr = $pkg->translation($locale);
                                         $dep = $pkg->departures->first();
+                                        $detailUrl = route('packages.show', ['locale' => $locale, 'slug' => $pkg->slug]);
                                     @endphp
                                     <article
                                         wire:key="pkg-{{ $pkg->id }}"
                                         class="group flex h-full flex-col overflow-hidden rounded-2xl border border-hairline bg-surface transition-colors duration-200 hover:border-hairline-strong"
                                     >
-                                        <div class="relative aspect-[4/3] w-full overflow-hidden bg-surface-alt">
+                                        <a href="{{ $detailUrl }}" class="relative block aspect-[4/3] w-full overflow-hidden bg-surface-alt">
                                             @if ($pkg->coverImageUrl())
                                                 <img
                                                     src="{{ $pkg->coverImageUrl() }}"
@@ -646,7 +546,7 @@ new class extends Component
                                                     </span>
                                                 @endif
                                             </div>
-                                        </div>
+                                        </a>
 
                                         <div class="flex flex-1 flex-col justify-between p-6 text-start">
                                             <div class="space-y-3">
@@ -658,7 +558,9 @@ new class extends Component
                                                 </div>
 
                                                 <h3 class="font-display text-3xl leading-tight font-normal text-ink rtl:font-sans rtl:text-2xl rtl:font-semibold">
-                                                    {{ $tr?->name ?? $pkg->slug }}
+                                                    <a href="{{ $detailUrl }}" class="transition-colors hover:text-warm">
+                                                        {{ $tr?->name ?? $pkg->slug }}
+                                                    </a>
                                                 </h3>
 
                                                 @if ($tr?->subtitle)
@@ -690,7 +592,7 @@ new class extends Component
                                                         {{ $pkg->formattedPrice() }}
                                                     </p>
                                                 </div>
-                                                <x-ui.button type="button" variant="outline" size="sm" @click="openPackage({{ $pkg->id }})">
+                                                <x-ui.button href="{{ $detailUrl }}" variant="outline" size="sm">
                                                     {{ $t['view_details'] }}
                                                 </x-ui.button>
                                             </div>
@@ -1202,146 +1104,4 @@ new class extends Component
                 @break
         @endswitch
     @endforeach
-
-    {{-- PACKAGE DETAIL MODAL --}}
-    <div
-        x-show="activePkg !== null"
-        x-cloak
-        x-transition.opacity.duration.150ms
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-        @click.self="activePkg = null"
-    >
-        <template x-if="activePkg">
-            <div class="relative max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-hairline bg-surface text-start shadow-2xl">
-                <div class="relative aspect-[16/7] w-full overflow-hidden bg-surface-alt">
-                    <template x-if="activePkg.cover_url">
-                        <img :src="activePkg.cover_url" :alt="activePkg.name" class="h-full w-full object-cover">
-                    </template>
-                    <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent"></div>
-
-                    <button
-                        type="button"
-                        @click="activePkg = null"
-                        aria-label="{{ $t['close'] }}"
-                        class="absolute end-4 top-4 inline-flex size-9 items-center justify-center rounded-full border border-white/25 bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
-                    >
-                        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>
-                        </svg>
-                    </button>
-
-                    <div class="absolute inset-x-6 bottom-5 text-white">
-                        <p class="font-mono text-[10px] uppercase tracking-[0.2em] text-white/80" x-text="activePkg.tier + ' · ' + activePkg.duration_days + ' {{ $t['days'] }}'"></p>
-                        <h3 class="font-display mt-1 text-3xl sm:text-4xl rtl:font-sans rtl:text-2xl rtl:font-semibold" x-text="activePkg.name"></h3>
-                        <p class="mt-0.5 text-xs text-white/85" x-text="activePkg.subtitle"></p>
-                    </div>
-                </div>
-
-                <div class="space-y-6 p-6 sm:p-8">
-                    <p class="text-sm leading-relaxed text-ink-muted" x-show="activePkg.summary" x-text="activePkg.summary"></p>
-
-                    {{-- Logistics Strip --}}
-                    <div class="grid gap-3 rounded-xl border border-hairline bg-canvas p-4 text-xs sm:grid-cols-3">
-                        <div>
-                            <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['hotel_makkah'] }}</p>
-                            <p class="mt-0.5 font-medium text-ink" x-text="activePkg.hotel_makkah"></p>
-                        </div>
-                        <div>
-                            <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['hotel_madinah'] }}</p>
-                            <p class="mt-0.5 font-medium text-ink" x-text="activePkg.hotel_madinah"></p>
-                        </div>
-                        <div>
-                            <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['airline'] }}</p>
-                            <p class="mt-0.5 font-medium text-ink" x-text="activePkg.airline"></p>
-                        </div>
-                    </div>
-
-                    {{-- Departure & Room Prices --}}
-                    <template x-if="activePkg.departure">
-                        <div class="space-y-3">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <h4 class="text-xs font-semibold uppercase tracking-[0.16em] text-ink">{{ $t['room_rates'] }}</h4>
-                                <span class="font-mono text-xs text-ink-soft" dir="ltr" x-text="activePkg.departure.date + ' — ' + activePkg.departure.return_date + ' (' + activePkg.departure.remaining + '/' + activePkg.departure.quota_total + ')'"></span>
-                            </div>
-                            <div class="grid gap-3 sm:grid-cols-3">
-                                <div class="rounded-lg border border-hairline bg-canvas p-3">
-                                    <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['quad'] }}</p>
-                                    <p class="mt-1 font-mono text-sm font-medium text-ink" dir="ltr" x-text="activePkg.departure.price_quad"></p>
-                                </div>
-                                <template x-if="activePkg.departure.price_triple">
-                                    <div class="rounded-lg border border-hairline bg-canvas p-3">
-                                        <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['triple'] }}</p>
-                                        <p class="mt-1 font-mono text-sm font-medium text-ink" dir="ltr" x-text="activePkg.departure.price_triple"></p>
-                                    </div>
-                                </template>
-                                <template x-if="activePkg.departure.price_double">
-                                    <div class="rounded-lg border border-hairline bg-canvas p-3">
-                                        <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['double'] }}</p>
-                                        <p class="mt-1 font-mono text-sm font-medium text-ink" dir="ltr" x-text="activePkg.departure.price_double"></p>
-                                    </div>
-                                </template>
-                            </div>
-                        </div>
-                    </template>
-
-                    {{-- Inclusions / Exclusions --}}
-                    <div class="grid gap-5 sm:grid-cols-2" x-show="activePkg.inclusions.length || activePkg.exclusions.length">
-                        <div x-show="activePkg.inclusions.length">
-                            <h4 class="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-ink">{{ $t['inclusions'] }}</h4>
-                            <ul class="space-y-1.5 text-xs text-ink-muted">
-                                <template x-for="(inc, idx) in activePkg.inclusions" :key="'inc-' + idx">
-                                    <li class="flex items-start gap-2">
-                                        <span class="mt-1.5 size-1 shrink-0 rounded-full bg-warm"></span>
-                                        <span x-text="inc"></span>
-                                    </li>
-                                </template>
-                            </ul>
-                        </div>
-                        <div x-show="activePkg.exclusions.length">
-                            <h4 class="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-ink">{{ $t['exclusions'] }}</h4>
-                            <ul class="space-y-1.5 text-xs text-ink-muted">
-                                <template x-for="(exc, idx) in activePkg.exclusions" :key="'exc-' + idx">
-                                    <li class="flex items-start gap-2">
-                                        <span class="mt-1.5 size-1 shrink-0 rounded-full bg-ink-soft"></span>
-                                        <span x-text="exc"></span>
-                                    </li>
-                                </template>
-                            </ul>
-                        </div>
-                    </div>
-
-                    {{-- Itineraries --}}
-                    <div x-show="activePkg.itineraries.length" class="space-y-3">
-                        <h4 class="text-xs font-semibold uppercase tracking-[0.16em] text-ink">{{ $t['itinerary'] }}</h4>
-                        <div class="divide-y divide-hairline rounded-xl border border-hairline bg-canvas">
-                            <template x-for="day in activePkg.itineraries" :key="'day-' + day.day_number">
-                                <div class="flex gap-4 p-3.5 text-xs">
-                                    <span class="w-16 shrink-0 font-mono font-medium text-warm" x-text="'{{ $t['day'] }} ' + day.day_number"></span>
-                                    <div class="min-w-0">
-                                        <p class="font-medium text-ink" x-text="day.title"></p>
-                                        <p class="mt-0.5 text-ink-muted" x-text="day.body"></p>
-                                    </div>
-                                </div>
-                            </template>
-                        </div>
-                    </div>
-
-                    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-5">
-                        <div>
-                            <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['starting_from'] }}</p>
-                            <p class="font-mono text-xl font-medium text-ink" dir="ltr" x-text="activePkg.price_formatted"></p>
-                        </div>
-                        <div class="flex gap-2.5">
-                            <x-ui.button type="button" variant="outline" size="sm" @click="activePkg = null">
-                                {{ $t['close'] }}
-                            </x-ui.button>
-                            <x-ui.button type="button" size="sm" @click="selectForConsult(activePkg.id)">
-                                {{ $t['consult_package'] }}
-                            </x-ui.button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </template>
-    </div>
 </div>

@@ -16,6 +16,39 @@
         $homeUrl = route('home', ['locale' => app()->getLocale()]);
         $authTargetRoute = auth()->check() && auth()->user()->role?->slug === 'jamaah' ? 'portal' : 'dashboard';
         $authTargetLabel = auth()->check() && auth()->user()->role?->slug === 'jamaah' ? __('auth.portal_eyebrow') : __('auth.dashboard_eyebrow');
+
+        $isHeroHeader = request()->routeIs('packages.show')
+            || (request()->routeIs('home')
+                && optional(\App\Models\HomepageSection::where('is_visible', true)->orderBy('sort_order')->first())->key === 'hero');
+
+        $langUrl = function (string $targetLocale): string {
+            if (request()->routeIs('packages.show')) {
+                return route('packages.show', [
+                    'locale' => $targetLocale,
+                    'slug' => request()->route('slug'),
+                ]);
+            }
+
+            if (request()->routeIs('payment.show')) {
+                return route('payment.show', [
+                    'locale' => $targetLocale,
+                    'code' => request()->route('code'),
+                ]);
+            }
+
+            if (request()->routeIs('login')) {
+                return route('login', ['locale' => $targetLocale]);
+            }
+
+            if (request()->routeIs('invite.accept') && request()->route('token')) {
+                return route('invite.accept', [
+                    'locale' => $targetLocale,
+                    'token' => request()->route('token'),
+                ]);
+            }
+
+            return route('home', ['locale' => $targetLocale]);
+        };
     @endphp
 
     <meta charset="utf-8">
@@ -42,24 +75,30 @@
 
 <body
     class="min-h-screen bg-canvas font-sans text-ink antialiased transition-colors duration-200 selection:bg-primary selection:text-primary-ink">
-    <header x-data="{ scrolled: false, mobileOpen: false }" x-init="scrolled = window.scrollY > 24"
-        @scroll.window="scrolled = window.scrollY > 24" :class="scrolled
-            ? 'bg-canvas/90 backdrop-blur-md border-hairline'
-            : 'bg-canvas/40 backdrop-blur-[6px] border-ink/5'"
-        class="fixed inset-x-0 top-0 z-40 border-b transition-all duration-300">
+    <header x-data="{ scrolled: false, mobileOpen: false, isHeroHeader: {{ $isHeroHeader ? 'true' : 'false' }} }"
+        x-init="scrolled = window.scrollY > 40" @scroll.window="scrolled = window.scrollY > 40" :class="(!scrolled && isHeroHeader)
+            ? 'bg-transparent border-transparent text-white'
+            : 'bg-canvas/90 backdrop-blur-md border-hairline text-ink'"
+        class="fixed inset-x-0 top-0 z-40 border-b transition-all duration-300 {{ $isHeroHeader ? 'bg-transparent border-transparent text-white' : 'bg-canvas/90 backdrop-blur-md border-hairline text-ink' }}">
         <div class="mx-auto grid h-18 max-w-[1320px] grid-cols-3 items-center px-5 sm:px-8">
             {{-- Left Nav (Desktop) / Menu Toggle (Mobile) --}}
             <div class="flex items-center justify-start">
-                <nav aria-label="Primary" class="hidden items-center gap-7 text-[13px] font-medium text-ink/80 lg:flex">
+                <nav aria-label="Primary" :class="(!scrolled && isHeroHeader) ? 'text-white/85' : 'text-ink/80'"
+                    class="hidden items-center gap-7 text-[13px] font-medium transition-colors lg:flex">
                     <a href="{{ $homeUrl }}#destinasi"
-                        class="transition-colors hover:text-ink">{{ __('ui.nav.destinations') }}</a>
+                        :class="(!scrolled && isHeroHeader) ? 'hover:text-white' : 'hover:text-ink'"
+                        class="transition-colors">{{ __('ui.nav.destinations') }}</a>
                     <a href="{{ $homeUrl }}#paket"
-                        class="transition-colors hover:text-ink">{{ __('ui.nav.packages') }}</a>
-                    <a href="{{ $homeUrl }}#alur" class="transition-colors hover:text-ink">{{ __('ui.nav.how') }}</a>
+                        :class="(!scrolled && isHeroHeader) ? 'hover:text-white' : 'hover:text-ink'"
+                        class="transition-colors">{{ __('ui.nav.packages') }}</a>
+                    <a href="{{ $homeUrl }}#alur"
+                        :class="(!scrolled && isHeroHeader) ? 'hover:text-white' : 'hover:text-ink'"
+                        class="transition-colors">{{ __('ui.nav.how') }}</a>
                 </nav>
 
                 <button type="button" @click="mobileOpen = !mobileOpen"
-                    class="inline-flex size-9 items-center justify-center rounded-lg border border-hairline text-ink lg:hidden"
+                    :class="(!scrolled && isHeroHeader) ? 'border-white/30 bg-black/25 text-white backdrop-blur-sm' : 'border-hairline text-ink'"
+                    class="inline-flex size-9 items-center justify-center rounded-lg border transition-colors lg:hidden"
                     aria-label="Menu">
                     <svg x-show="!mobileOpen" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                         stroke-width="1.6">
@@ -75,11 +114,12 @@
             {{-- Centered Editorial Wordmark (from SiteSetting) --}}
             <div class="flex justify-center">
                 <a href="{{ $homeUrl }}" class="flex flex-col items-center leading-none">
-                    <span class="font-display text-2xl tracking-[0.22em] text-ink sm:text-[27px] rtl:tracking-normal">
+                    <span :class="(!scrolled && isHeroHeader) ? 'text-white' : 'text-ink'"
+                        class="font-display text-2xl tracking-[0.22em] transition-colors sm:text-[27px] rtl:tracking-normal">
                         {{ $brandWordmark }}
                     </span>
-                    <span
-                        class="mt-1 hidden text-[8px] font-medium uppercase tracking-[0.28em] text-ink-muted sm:block rtl:tracking-normal">
+                    <span :class="(!scrolled && isHeroHeader) ? 'text-white/70' : 'text-ink-muted'"
+                        class="mt-1 hidden text-[8px] font-medium uppercase tracking-[0.28em] transition-colors sm:block rtl:tracking-normal">
                         {{ $brandTagline }}
                     </span>
                 </a>
@@ -88,30 +128,30 @@
             {{-- Right Utility Cluster --}}
             <div class="flex items-center justify-end gap-1.5 sm:gap-3">
                 <a href="{{ $homeUrl }}#simulasi"
-                    class="hidden text-[13px] font-medium text-ink/80 transition-colors hover:text-ink xl:inline-block">
+                    :class="(!scrolled && isHeroHeader) ? 'text-white/85 hover:text-white' : 'text-ink/80 hover:text-ink'"
+                    class="hidden text-[13px] font-medium transition-colors xl:inline-block">
                     {{ __('ui.nav.simulation') }}
                 </a>
 
                 {{-- Language Switcher --}}
                 <flux:dropdown position="bottom" align="end">
                     <flux:button variant="ghost" size="sm" aria-label="{{ __('ui.lang.label') }}"
-                        class="px-2 text-[12px] font-medium text-ink/80 hover:text-ink">
+                        x-bind:class="(!scrolled && isHeroHeader) ? '!text-white/90 hover:!text-white hover:!bg-white/10' : '!text-ink/80 hover:!text-ink'"
+                        class="px-2 text-[12px] font-medium transition-colors">
                         {{ strtoupper(app()->getLocale()) }}
                     </flux:button>
                     <flux:menu>
-                        <flux:menu.item href="{{ route('home', ['locale' => 'id']) }}">{{ __('ui.lang.id') }} (ID)
-                        </flux:menu.item>
-                        <flux:menu.item href="{{ route('home', ['locale' => 'en']) }}">{{ __('ui.lang.en') }} (EN)
-                        </flux:menu.item>
-                        <flux:menu.item href="{{ route('home', ['locale' => 'ar']) }}">{{ __('ui.lang.ar') }} (AR)
-                        </flux:menu.item>
+                        <flux:menu.item href="{{ $langUrl('id') }}">{{ __('ui.lang.id') }} (ID)</flux:menu.item>
+                        <flux:menu.item href="{{ $langUrl('en') }}">{{ __('ui.lang.en') }} (EN)</flux:menu.item>
+                        <flux:menu.item href="{{ $langUrl('ar') }}">{{ __('ui.lang.ar') }} (AR)</flux:menu.item>
                     </flux:menu>
                 </flux:dropdown>
 
                 {{-- Theme Switcher --}}
-                <flux:dropdown position="bottom" align="end" x-data>
+                <flux:dropdown position="bottom" align="end">
                     <flux:button variant="ghost" size="sm" aria-label="{{ __('ui.theme.toggle') }}"
-                        class="px-2 text-ink/80 hover:text-ink">
+                        x-bind:class="(!scrolled && isHeroHeader) ? '!text-white/90 hover:!text-white hover:!bg-white/10' : '!text-ink/80 hover:!text-ink'"
+                        class="px-2 transition-colors">
                         <flux:icon name="sun" variant="mini" class="block size-4 dark:hidden" />
                         <flux:icon name="moon" variant="mini" class="hidden size-4 dark:block" />
                     </flux:button>
@@ -127,25 +167,29 @@
 
                 @auth
                     <a href="{{ route($authTargetRoute, ['locale' => app()->getLocale()]) }}"
-                        class="hidden text-[12px] font-medium text-ink/80 transition-colors hover:text-ink sm:inline-block">
+                        :class="(!scrolled && isHeroHeader) ? 'text-white/85 hover:text-white' : 'text-ink/80 hover:text-ink'"
+                        class="hidden text-[12px] font-medium transition-colors sm:inline-block">
                         {{ $authTargetLabel }}
                     </a>
                 @else
                     <a href="{{ route('login', ['locale' => app()->getLocale()]) }}"
-                        class="hidden text-[12px] font-medium text-ink/80 transition-colors hover:text-ink sm:inline-block">
+                        :class="(!scrolled && isHeroHeader) ? 'text-white/85 hover:text-white' : 'text-ink/80 hover:text-ink'"
+                        class="hidden text-[12px] font-medium transition-colors sm:inline-block">
                         {{ __('ui.nav.login') }}
                     </a>
                 @endauth
 
-                <x-ui.button href="{{ $homeUrl }}#konsultasi" size="sm" class="hidden sm:inline-flex">
+                <a href="{{ $homeUrl }}#konsultasi"
+                    :class="(!scrolled && isHeroHeader) ? 'bg-white text-[#101318] hover:bg-white/90' : 'bg-primary text-primary-ink hover:opacity-90'"
+                    class="hidden items-center justify-center rounded-lg px-4 py-2 text-xs font-medium tracking-wide transition-all sm:inline-flex">
                     {{ __('ui.nav.cta') }}
-                </x-ui.button>
+                </a>
             </div>
         </div>
 
         {{-- Mobile Drawer --}}
         <div x-show="mobileOpen" x-cloak x-transition.opacity.duration.150ms
-            class="border-t border-hairline bg-surface px-5 py-5 lg:hidden">
+            class="border-t border-hairline bg-surface px-5 py-5 text-ink lg:hidden">
             <nav class="flex flex-col gap-3.5 text-sm font-medium text-ink">
                 <a @click="mobileOpen = false" href="{{ $homeUrl }}#destinasi">{{ __('ui.nav.destinations') }}</a>
                 <a @click="mobileOpen = false" href="{{ $homeUrl }}#paket">{{ __('ui.nav.packages') }}</a>
