@@ -329,6 +329,7 @@ new class extends Component {
                 'seats_left' => 'seats left',
                 'seat_full' => 'Full',
                 'cta_jump_form' => 'Proceed to Booking',
+                'cta_view_route' => 'Interactive Route',
                 'section_overview' => 'Program Overview',
                 'hotel_makkah' => 'Makkah Hotel',
                 'hotel_madinah' => 'Madinah Hotel',
@@ -345,6 +346,11 @@ new class extends Component {
                 'exclusions' => 'Not Included',
                 'itinerary' => 'Sample Itinerary',
                 'day' => 'Day',
+                'route_card_eyebrow' => 'Route & Daily Rundown',
+                'route_card_title' => 'Explore the interactive route map & worship checkpoints below.',
+                'route_card_btn' => 'Open Route Map',
+                'route_days_unit' => 'Days',
+                'route_stops_unit' => 'Waypoints',
                 'form_eyebrow' => 'Step 1 of 2 · Registration',
                 'form_title' => 'Confirm & Register',
                 'form_subtitle' => "Choose your schedule & room, then proceed to choose DP ({$dpPct}%) or full payment on the next page.",
@@ -386,6 +392,7 @@ new class extends Component {
                 'seats_left' => 'مقاعد متاحة',
                 'seat_full' => 'مكتمل',
                 'cta_jump_form' => 'متابعة التسجيل',
+                'cta_view_route' => 'المسار التفاعلي',
                 'section_overview' => 'نبذة عن البرنامج',
                 'hotel_makkah' => 'فندق مكة',
                 'hotel_madinah' => 'فندق المدينة',
@@ -402,6 +409,11 @@ new class extends Component {
                 'exclusions' => 'لا يشمل',
                 'itinerary' => 'نموذج الجدول اليومي',
                 'day' => 'اليوم',
+                'route_card_eyebrow' => 'المسار والبرنامج اليومي',
+                'route_card_title' => 'استعرض خريطة المسار التفاعلية وإرشادات المناسك بالأسفل.',
+                'route_card_btn' => 'فتح خريطة المسار',
+                'route_days_unit' => 'أيام',
+                'route_stops_unit' => 'محطات',
                 'form_eyebrow' => 'الخطوة 1 من 2 · التسجيل',
                 'form_title' => 'التأكيد والتسجيل',
                 'form_subtitle' => "اختر الموعد والغرفة، ثم اختر دفع العربون ({$dpPct}%) أو السداد الكامل في الصفحة التالية.",
@@ -443,6 +455,7 @@ new class extends Component {
                 'seats_left' => 'kursi tersisa',
                 'seat_full' => 'Penuh',
                 'cta_jump_form' => 'Setuju & Pesan',
+                'cta_view_route' => 'Lihat Rute Interaktif',
                 'section_overview' => 'Ringkasan Program',
                 'hotel_makkah' => 'Hotel Makkah',
                 'hotel_madinah' => 'Hotel Madinah',
@@ -459,6 +472,11 @@ new class extends Component {
                 'exclusions' => 'Belum Termasuk',
                 'itinerary' => 'Contoh Rencana Perjalanan',
                 'day' => 'Hari',
+                'route_card_eyebrow' => 'Rute & Rundown Harian',
+                'route_card_title' => 'Peta rute interaktif & panduan ibadah tersedia di bawah.',
+                'route_card_btn' => 'Buka Peta Rute',
+                'route_days_unit' => 'Hari',
+                'route_stops_unit' => 'Titik',
                 'form_eyebrow' => 'Tahap 1 dari 2 · Pendaftaran',
                 'form_title' => 'Konfirmasi & Isi Data',
                 'form_subtitle' => "Setelah setuju, Anda langsung masuk ke halaman pembayaran untuk memilih DP {$dpPct}% atau pelunasan penuh.",
@@ -498,7 +516,7 @@ new class extends Component {
     public function render()
     {
         $locale = app()->getLocale();
-        $package = Package::with(['translations', 'departures', 'itineraries'])
+        $package = Package::with(['translations', 'departures', 'itineraries.stops'])
             ->where('slug', $this->slug)
             ->where('status', 'published')
             ->firstOrFail();
@@ -524,17 +542,9 @@ new class extends Component {
         $safePax = max(1, min(50, (int) ($this->paxCount ?: 1)));
         $estimatedTotal = $unitPrice !== null ? $unitPrice * $safePax : null;
 
-        $itineraries = $package->itineraries->map(function ($item) use ($locale) {
-            $map = is_array($item->translations) ? $item->translations : [];
-            $localized = $map[$locale] ?? $map['id'] ?? $map['en'] ?? [];
-
-            return [
-                'day_number' => $item->day_number,
-                'city' => $item->city ?? '',
-                'title' => $localized['title'] ?? '',
-                'body' => $localized['body'] ?? '',
-            ];
-        })->values()->all();
+        $routeStops = $package->itineraries->flatMap(fn ($item) => $item->stops);
+        $routeAirports = $routeStops->pluck('airport_code')->filter()->unique()->values()->all();
+        $routeStopsCount = $routeStops->count();
 
         $brandWordmark = $getSetting('brand_wordmark', __('ui.brand_wordmark'));
 
@@ -548,7 +558,9 @@ new class extends Component {
             'unitPrice' => $unitPrice,
             'safePax' => $safePax,
             'estimatedTotal' => $estimatedTotal,
-            'itineraries' => $itineraries,
+            'itineraries' => $package->itineraries,
+            'routeAirports' => $routeAirports,
+            'routeStopsCount' => $routeStopsCount,
             'contactPhone' => $getSetting('contact_phone', '+62 800-0000-0000'),
             'contactEmail' => $getSetting('contact_email', 'concierge@rihlah-travel.example'),
         ])->layout('layouts.app')->title(($tr?->name ?? $package->slug) . ' — ' . $brandWordmark);
@@ -613,12 +625,22 @@ new class extends Component {
                             {{ $package->formattedPrice() }}
                         </p>
                     </div>
-                    <a
-                        href="#form-pesan"
-                        class="inline-flex items-center justify-center rounded-lg bg-white px-5 py-3 text-sm font-medium text-[#101318] transition-colors hover:bg-white/90"
-                    >
-                        {{ $t['cta_jump_form'] }}
-                    </a>
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        @if ($itineraries->isNotEmpty())
+                            <a
+                                href="#peta-rute"
+                                class="inline-flex items-center justify-center rounded-lg border border-white/30 bg-white/10 px-5 py-3 text-sm font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/20"
+                            >
+                                {{ $t['cta_view_route'] }}
+                            </a>
+                        @endif
+                        <a
+                            href="#form-pesan"
+                            class="inline-flex items-center justify-center rounded-lg bg-white px-5 py-3 text-sm font-medium text-[#101318] transition-colors hover:bg-white/90"
+                        >
+                            {{ $t['cta_jump_form'] }}
+                        </a>
+                    </div>
                 </div>
             </div>
         </div>
@@ -782,26 +804,32 @@ new class extends Component {
                         </div>
                     @endif
 
-                    @if (!empty($itineraries))
-                        <div class="space-y-5 border-t border-hairline pt-10">
-                            <h2 class="font-display text-3xl font-normal text-ink rtl:font-sans rtl:text-2xl rtl:font-semibold">{{ $t['itinerary'] }}</h2>
-                            <div class="divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-surface">
-                                @foreach ($itineraries as $day)
-                                    <div class="flex flex-col gap-2 p-5 sm:flex-row sm:gap-6">
-                                        <div class="w-24 shrink-0">
-                                            <p class="font-mono text-xs font-medium text-warm">{{ $t['day'] }} {{ $day['day_number'] }}</p>
-                                            @if ($day['city'])
-                                                <p class="mt-0.5 text-[10px] uppercase tracking-wider text-ink-soft">{{ $day['city'] }}</p>
-                                            @endif
-                                        </div>
-                                        <div class="min-w-0 flex-1 space-y-1">
-                                            <p class="text-sm font-medium text-ink">{{ $day['title'] }}</p>
-                                            @if ($day['body'])
-                                                <p class="text-sm leading-relaxed text-ink-muted">{{ $day['body'] }}</p>
-                                            @endif
-                                        </div>
+                    @if ($itineraries->isNotEmpty())
+                        <div class="border-t border-hairline pt-10">
+                            <div class="flex flex-col justify-between gap-5 rounded-2xl border border-warm/35 bg-surface p-6 sm:flex-row sm:items-center">
+                                <div class="space-y-2">
+                                    <p class="text-[10px] font-semibold uppercase tracking-[0.2em] text-warm rtl:tracking-normal">
+                                        {{ $t['route_card_eyebrow'] }}
+                                    </p>
+                                    <h2 class="font-display text-2xl font-normal text-ink sm:text-3xl rtl:font-sans rtl:text-xl rtl:font-semibold">
+                                        {{ $t['route_card_title'] }}
+                                    </h2>
+                                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-ink-muted">
+                                        <span class="font-mono" dir="ltr">{{ $itineraries->count() }} {{ $t['route_days_unit'] }}</span>
+                                        @if ($routeStopsCount > 0)
+                                            <span class="text-ink-soft">·</span>
+                                            <span class="font-mono" dir="ltr">{{ $routeStopsCount }} {{ $t['route_stops_unit'] }}</span>
+                                        @endif
+                                        @if (!empty($routeAirports))
+                                            <span class="text-ink-soft">·</span>
+                                            <span class="font-mono text-warm" dir="ltr">{{ implode(' · ', $routeAirports) }}</span>
+                                        @endif
                                     </div>
-                                @endforeach
+                                </div>
+
+                                <x-ui.button href="#peta-rute" variant="outline" size="sm" class="shrink-0 self-start sm:self-center">
+                                    {{ $t['route_card_btn'] }}
+                                </x-ui.button>
                             </div>
                         </div>
                     @endif
@@ -996,4 +1024,14 @@ new class extends Component {
             </div>
         </div>
     </section>
+
+    {{-- FULL-WIDTH INTERACTIVE ROUTE & DAILY RUNDOWN --}}
+    <div id="peta-rute" class="scroll-mt-20">
+        <x-route-explorer
+            :itineraries="$itineraries"
+            :locale="$locale"
+            :package-name="$tr?->name ?? $package->slug"
+            :airline="$package->airline"
+        />
+    </div>
 </div>
