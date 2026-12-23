@@ -3,9 +3,24 @@
     class="scroll-smooth">
 
 <head>
+    @php
+        $siteSettings = \App\Models\SiteSetting::all()->keyBy('key');
+        $setting = function (string $key, ?string $default = null) use ($siteSettings): ?string {
+            $value = $siteSettings->get($key)?->localizedValue();
+
+            return filled($value) ? $value : $default;
+        };
+
+        $brandWordmark = $setting('brand_wordmark', __('ui.brand_wordmark'));
+        $brandTagline = $setting('brand_tagline', __('ui.brand_sub'));
+        $homeUrl = route('home', ['locale' => app()->getLocale()]);
+        $authTargetRoute = auth()->check() && auth()->user()->role?->slug === 'jamaah' ? 'portal' : 'dashboard';
+        $authTargetLabel = auth()->check() && auth()->user()->role?->slug === 'jamaah' ? __('auth.portal_eyebrow') : __('auth.dashboard_eyebrow');
+    @endphp
+
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title ?? __('ui.page_title') }}</title>
+    <title>{{ $title ?? ($brandWordmark . ' — ' . $brandTagline) }}</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -27,12 +42,6 @@
 
 <body
     class="min-h-screen bg-canvas font-sans text-ink antialiased transition-colors duration-200 selection:bg-primary selection:text-primary-ink">
-    @php
-        $homeUrl = route('home', ['locale' => app()->getLocale()]);
-        $authTargetRoute = auth()->check() && auth()->user()->role?->slug === 'jamaah' ? 'portal' : 'dashboard';
-        $authTargetLabel = auth()->check() && auth()->user()->role?->slug === 'jamaah' ? __('auth.portal_eyebrow') : __('auth.dashboard_eyebrow');
-    @endphp
-
     <header x-data="{ scrolled: false, mobileOpen: false }" x-init="scrolled = window.scrollY > 24"
         @scroll.window="scrolled = window.scrollY > 24" :class="scrolled
             ? 'bg-canvas/90 backdrop-blur-md border-hairline'
@@ -63,15 +72,15 @@
                 </button>
             </div>
 
-            {{-- Centered Editorial Wordmark --}}
+            {{-- Centered Editorial Wordmark (from SiteSetting) --}}
             <div class="flex justify-center">
                 <a href="{{ $homeUrl }}" class="flex flex-col items-center leading-none">
                     <span class="font-display text-2xl tracking-[0.22em] text-ink sm:text-[27px] rtl:tracking-normal">
-                        {{ __('ui.brand_wordmark') }}
+                        {{ $brandWordmark }}
                     </span>
                     <span
                         class="mt-1 hidden text-[8px] font-medium uppercase tracking-[0.28em] text-ink-muted sm:block rtl:tracking-normal">
-                        {{ __('ui.brand_sub') }}
+                        {{ $brandTagline }}
                     </span>
                 </a>
             </div>
@@ -165,9 +174,11 @@
             <div class="grid gap-10 pb-12 sm:grid-cols-2 lg:grid-cols-4">
                 <div class="space-y-4 text-start">
                     <span class="font-display text-2xl tracking-[0.22em] text-ink rtl:tracking-normal">
-                        {{ __('ui.brand_wordmark') }}
+                        {{ $brandWordmark }}
                     </span>
-                    <p class="max-w-xs text-sm leading-relaxed text-ink-muted">{{ __('ui.footer.about') }}</p>
+                    <p class="max-w-xs text-sm leading-relaxed text-ink-muted">
+                        {{ $setting('footer_about', __('ui.footer.about')) }}
+                    </p>
                 </div>
 
                 <div class="text-start">
@@ -200,16 +211,21 @@
                     <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
                         {{ __('ui.footer.col_contact') }}</h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
-                        <li><span dir="ltr" class="inline-block font-mono text-xs">+62 800-0000-0000</span></li>
-                        <li><span dir="ltr" class="inline-block text-xs">concierge@rihlah-travel.example</span></li>
-                        <li class="text-xs">Indonesia · ID / EN / AR</li>
+                        <li><span dir="ltr"
+                                class="inline-block font-mono text-xs">{{ $setting('contact_phone', '+62 800-0000-0000') }}</span>
+                        </li>
+                        <li><span dir="ltr" class="inline-block text-xs">{{ $setting('contact_email',
+                                'concierge@rihlah-travel.example') }}</span></li>
+                        <li class="text-xs">{{ $setting('contact_office', 'Indonesia · ID / EN / AR') }}</li>
                     </ul>
                 </div>
             </div>
 
             <div class="border-t border-hairline pt-6 text-xs text-ink-soft sm:flex sm:items-center sm:justify-between">
-                <p>&copy; {{ date('Y') }} {{ __('ui.brand_wordmark') }}. All rights reserved.</p>
-                <p class="mt-2 max-w-xl sm:mt-0 sm:text-end">{{ __('ui.footer.disclaimer') }}</p>
+                <p>&copy; {{ date('Y') }} {{ $brandWordmark }}. All rights reserved.</p>
+                <p class="mt-2 max-w-xl sm:mt-0 sm:text-end">
+                    {{ $setting('footer_disclaimer', __('ui.footer.disclaimer')) }}
+                </p>
             </div>
         </div>
     </footer>
