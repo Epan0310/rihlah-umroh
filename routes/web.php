@@ -51,6 +51,7 @@ Route::prefix('{locale}')
         Route::get('/dashboard/bookings/proof/{document}', function (string $locale, BookingDocument $document) {
             abort_unless($document->document_type === 'payment_proof', 404);
 
+            /** @var \Illuminate\Filesystem\FilesystemAdapter $disk */
             $disk = Storage::disk($document->disk ?: 'local');
             abort_unless($disk->exists($document->storage_path), 404);
 
@@ -90,4 +91,35 @@ Route::prefix('{locale}')
         Route::livewire('/portal', 'pages::portal')
             ->middleware(['auth', 'role:jamaah'])
             ->name('portal');
+
+        Route::get('/portal/dokumen/{document}', function (string $locale, BookingDocument $document) {
+            $document->loadMissing('booking');
+            abort_unless(
+                $document->booking && (int) $document->booking->user_id === (int) auth()->id(),
+                403
+            );
+
+            $disk = Storage::disk($document->disk ?: 'local');
+            abort_unless($disk->exists($document->storage_path), 404);
+
+            $headers = [
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, max-age=0, must-revalidate',
+            ];
+
+            $inlineAllowed = in_array($document->mime_type, [
+                'image/jpeg',
+                'image/png',
+                'image/webp',
+                'application/pdf',
+            ], true);
+
+            if ($inlineAllowed && !request()->boolean('download')) {
+                return $disk->response($document->storage_path, $document->original_name, $headers);
+            }
+
+            return $disk->download($document->storage_path, $document->original_name, $headers);
+        })
+            ->middleware(['auth', 'role:jamaah'])
+            ->name('portal.document');
     });

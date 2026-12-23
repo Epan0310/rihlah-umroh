@@ -4,13 +4,17 @@ use App\Models\Booking;
 use App\Models\BookingDocument;
 use App\Models\Invoice;
 use App\Models\PackageDeparture;
+use App\Models\Role;
 use App\Models\SiteSetting;
+use App\Models\User;
+use App\Models\UserInvitation;
+use App\Services\AuditLogService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new class extends Component
-{
+new class extends Component {
     use WithPagination;
 
     public string $search = '';
@@ -22,6 +26,14 @@ new class extends Component
     public bool $showRejectForm = false;
     public string $rejectReason = '';
     public bool $confirmCancel = false;
+
+    // Undangan Portal Jamaah
+    public string $inviteName = '';
+    public string $inviteEmail = '';
+    public ?string $generatedInviteUrl = null;
+    public ?int $generatedInviteBookingId = null;
+    public string $generatedInviteMessage = '';
+    public string $generatedInvitePhone = '';
 
     public ?string $flashSuccess = null;
     public ?string $flashError = null;
@@ -40,7 +52,7 @@ new class extends Component
     public function setStatusFilter(string $status): void
     {
         $allowed = ['all', 'pending_verification', 'pending_payment', 'partially_paid', 'paid', 'cancelled'];
-        if (! in_array($status, $allowed, true)) {
+        if (!in_array($status, $allowed, true)) {
             return;
         }
 
@@ -52,11 +64,21 @@ new class extends Component
     {
         $this->ensureAuthorized();
 
-        $this->selectedBookingId = $bookingId;
+        $booking = Booking::with('lead')->findOrFail($bookingId);
+
+        $this->selectedBookingId = $booking->id;
         $this->confirmApprove = false;
         $this->showRejectForm = false;
         $this->rejectReason = '';
         $this->confirmCancel = false;
+
+        $this->inviteName = $booking->lead?->full_name ?? '';
+        $this->inviteEmail = $booking->lead?->email ?? '';
+        $this->generatedInviteUrl = null;
+        $this->generatedInviteBookingId = null;
+        $this->generatedInviteMessage = '';
+        $this->generatedInvitePhone = '';
+
         $this->flashSuccess = null;
         $this->flashError = null;
         $this->resetValidation();
@@ -69,19 +91,27 @@ new class extends Component
         $this->showRejectForm = false;
         $this->rejectReason = '';
         $this->confirmCancel = false;
+
+        $this->inviteName = '';
+        $this->inviteEmail = '';
+        $this->generatedInviteUrl = null;
+        $this->generatedInviteBookingId = null;
+        $this->generatedInviteMessage = '';
+        $this->generatedInvitePhone = '';
+
         $this->resetValidation();
     }
 
     public function toggleApproveConfirm(): void
     {
-        $this->confirmApprove = ! $this->confirmApprove;
+        $this->confirmApprove = !$this->confirmApprove;
         $this->showRejectForm = false;
         $this->confirmCancel = false;
     }
 
     public function toggleRejectForm(): void
     {
-        $this->showRejectForm = ! $this->showRejectForm;
+        $this->showRejectForm = !$this->showRejectForm;
         $this->confirmApprove = false;
         $this->confirmCancel = false;
         $this->resetValidation('rejectReason');
@@ -89,14 +119,27 @@ new class extends Component
 
     public function toggleCancelConfirm(): void
     {
-        $this->confirmCancel = ! $this->confirmCancel;
+        $this->confirmCancel = !$this->confirmCancel;
         $this->confirmApprove = false;
         $this->showRejectForm = false;
     }
 
+    private function normalizeWaPhone(?string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $phone);
+        if ($digits === '') {
+            return '';
+        }
+        if (str_starts_with($digits, '0')) {
+            return '62' . substr($digits, 1);
+        }
+
+        return $digits;
+    }
+
     private function parseGatewayRef(?string $ref): array
     {
-        if (! $ref) {
+        if (!$ref) {
             return ['doc_id' => null, 'bank' => '—', 'sender' => '—', 'date' => '—'];
         }
 
@@ -117,7 +160,7 @@ new class extends Component
 
     private function findLinkedProof(Booking $booking, ?Invoice $invoice): ?BookingDocument
     {
-        if (! $invoice) {
+        if (!$invoice) {
             return null;
         }
 
@@ -137,20 +180,20 @@ new class extends Component
             ->first();
     }
 
-    public function approvePendingInvoice(): void
+    public function approvePendingInvoice(AuditLogService $audit): void
     {
         $this->ensureAuthorized();
         $this->flashSuccess = null;
         $this->flashError = null;
 
-        if (! $this->selectedBookingId) {
+        if (!$this->selectedBookingId) {
             return;
         }
 
         $txError = null;
         $txSummary = null;
 
-        DB::transaction(function () use (&$txError, &$txSummary) {
+        DB::transaction(function () use ($audit, &$txError, &$txSummary) {
             $booking = Booking::with('lead')
                 ->where('id', $this->selectedBookingId)
                 ->lockForUpdate()
@@ -162,7 +205,7 @@ new class extends Component
                 ->lockForUpdate()
                 ->first();
 
-            if (! $invoice) {
+            if (!$invoice) {
                 $txError = 'Tidak ada tagihan berstatus menunggu verifikasi pada booking ini.';
 
                 return;
@@ -177,7 +220,7 @@ new class extends Component
                     ->lockForUpdate()
                     ->first();
             }
-            if (! $proof) {
+            if (!$proof) {
                 $proof = BookingDocument::where('booking_id', $booking->id)
                     ->where('document_type', 'payment_proof')
                     ->where('status', 'pending')
@@ -199,11 +242,13 @@ new class extends Component
                 'paid_at' => now(),
             ]);
 
-            $wasUnpaid = (int) $booking->paid_amount === 0;
-            $newPaidAmount = (int) $booking->paid_amount + (int) $invoice->amount;
+            $oldPaidAmount = (int) $booking->paid_amount;
+            $oldStatus = $booking->status;
+            $wasUnpaid = $oldPaidAmount === 0;
+            $newPaidAmount = $oldPaidAmount + (int) $invoice->amount;
             $isFullyPaid = $newPaidAmount >= (int) $booking->total_amount;
+            $newStatus = $isFullyPaid ? 'paid' : 'partially_paid';
 
-            // Pindahkan kursi dari quota_reserved -> quota_sold hanya sekali saat pembayaran terverifikasi pertama
             if ($wasUnpaid && $booking->package_departure_id) {
                 $lockedDeparture = PackageDeparture::where('id', $booking->package_departure_id)
                     ->lockForUpdate()
@@ -220,7 +265,7 @@ new class extends Component
 
             $booking->update([
                 'paid_amount' => $newPaidAmount,
-                'status' => $isFullyPaid ? 'paid' : 'partially_paid',
+                'status' => $newStatus,
                 'confirmed_at' => $booking->confirmed_at ?? now(),
                 'expires_at' => null,
             ]);
@@ -229,8 +274,28 @@ new class extends Component
                 $booking->lead->update(['status' => 'converted']);
             }
 
+            $audit->log(
+                'booking.payment_approved',
+                $booking,
+                ['paid_amount' => $oldPaidAmount, 'status' => $oldStatus],
+                [
+                    'invoice_number' => $invoice->invoice_number,
+                    'amount' => (int) $invoice->amount,
+                    'paid_amount' => $newPaidAmount,
+                    'status' => $newStatus,
+                ],
+                auth()->user()
+            );
+
+            if ($this->inviteName === '' && $booking->lead?->full_name) {
+                $this->inviteName = $booking->lead->full_name;
+            }
+            if ($this->inviteEmail === '' && $booking->lead?->email) {
+                $this->inviteEmail = $booking->lead->email;
+            }
+
             $statusLabel = $isFullyPaid ? 'Lunas' : 'DP Terbayar';
-            $txSummary = "Pembayaran {$invoice->invoice_number} (Rp " . number_format((int) $invoice->amount, 0, ',', '.') . ") disetujui. Status booking {$booking->booking_code} naik ke {$statusLabel}.";
+            $txSummary = "Pembayaran {$invoice->invoice_number} (Rp " . number_format((int) $invoice->amount, 0, ',', '.') . ") disetujui. Status booking {$booking->booking_code} naik ke {$statusLabel}. Undangan Portal Jamaah siap dibuat di bawah.";
         });
 
         $this->confirmApprove = false;
@@ -244,13 +309,13 @@ new class extends Component
         $this->flashSuccess = $txSummary;
     }
 
-    public function rejectPendingInvoice(): void
+    public function rejectPendingInvoice(AuditLogService $audit): void
     {
         $this->ensureAuthorized();
         $this->flashSuccess = null;
         $this->flashError = null;
 
-        if (! $this->selectedBookingId) {
+        if (!$this->selectedBookingId) {
             return;
         }
 
@@ -266,7 +331,7 @@ new class extends Component
         $txError = null;
         $txSummary = null;
 
-        DB::transaction(function () use ($reason, &$txError, &$txSummary) {
+        DB::transaction(function () use ($audit, $reason, &$txError, &$txSummary) {
             $booking = Booking::where('id', $this->selectedBookingId)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -277,7 +342,7 @@ new class extends Component
                 ->lockForUpdate()
                 ->first();
 
-            if (! $invoice) {
+            if (!$invoice) {
                 $txError = 'Tidak ada tagihan berstatus menunggu verifikasi untuk ditolak.';
 
                 return;
@@ -292,7 +357,7 @@ new class extends Component
                     ->lockForUpdate()
                     ->first();
             }
-            if (! $proof) {
+            if (!$proof) {
                 $proof = BookingDocument::where('booking_id', $booking->id)
                     ->where('document_type', 'payment_proof')
                     ->where('status', 'pending')
@@ -309,20 +374,33 @@ new class extends Component
                 $proof->save();
             }
 
-            // Simpan invoice lama sebagai void agar jejak audit tetap tersimpan
+            $oldStatus = $booking->status;
             $invoice->update(['status' => 'void']);
 
             $hasPaidBefore = (int) $booking->paid_amount > 0;
             $newExpiresAt = $hasPaidBefore
                 ? null
-                : ((! $booking->expires_at || $booking->expires_at->lt(now()->addHours(12)))
+                : ((!$booking->expires_at || $booking->expires_at->lt(now()->addHours(12)))
                     ? now()->addHours(24)
                     : $booking->expires_at);
+            $newStatus = $hasPaidBefore ? 'partially_paid' : 'pending_payment';
 
             $booking->update([
-                'status' => $hasPaidBefore ? 'partially_paid' : 'pending_payment',
+                'status' => $newStatus,
                 'expires_at' => $newExpiresAt,
             ]);
+
+            $audit->log(
+                'booking.payment_rejected',
+                $booking,
+                ['status' => $oldStatus],
+                [
+                    'invoice_number' => $invoice->invoice_number,
+                    'reason' => $reason,
+                    'status' => $newStatus,
+                ],
+                auth()->user()
+            );
 
             $txSummary = "Bukti transfer untuk {$invoice->invoice_number} ditolak. Jamaah dapat mengunggah ulang bukti baru dari halaman pembayaran.";
         });
@@ -339,20 +417,277 @@ new class extends Component
         $this->flashSuccess = $txSummary;
     }
 
-    public function cancelUnpaidBooking(): void
+    public function generatePortalInvitation(AuditLogService $audit): void
+    {
+        $this->ensureAuthorized();
+        $this->flashSuccess = null;
+        $this->flashError = null;
+        $this->generatedInviteUrl = null;
+        $this->generatedInviteBookingId = null;
+        $this->generatedInviteMessage = '';
+        $this->generatedInvitePhone = '';
+
+        if (!$this->selectedBookingId) {
+            return;
+        }
+
+        $validated = $this->validate([
+            'inviteName' => ['required', 'string', 'max:140'],
+            'inviteEmail' => ['required', 'email', 'max:150'],
+        ], [
+            'inviteName.required' => 'Nama lengkap jamaah wajib diisi.',
+            'inviteEmail.required' => 'Email jamaah wajib diisi untuk membuat undangan Portal.',
+            'inviteEmail.email' => 'Format email jamaah belum valid.',
+        ]);
+
+        $name = trim($validated['inviteName']);
+        $email = Str::lower(trim($validated['inviteEmail']));
+        $txError = null;
+        $created = null;
+
+        DB::transaction(function () use ($audit, $name, $email, &$txError, &$created) {
+            $booking = Booking::with('lead')
+                ->where('id', $this->selectedBookingId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($booking->user_id !== null) {
+                $txError = 'Booking ini sudah terhubung dengan akun Portal Jamaah.';
+
+                return;
+            }
+
+            if (!in_array($booking->status, ['partially_paid', 'paid', 'confirmed'], true)) {
+                $txError = 'Undangan Portal Jamaah hanya bisa dibuat setelah pembayaran DP atau Pelunasan terverifikasi.';
+
+                return;
+            }
+
+            $jamaahRole = Role::where('slug', 'jamaah')->where('is_active', true)->first();
+            if (!$jamaahRole) {
+                $txError = 'Role jamaah tidak ditemukan atau sedang nonaktif di sistem.';
+
+                return;
+            }
+
+            $existingUser = User::with('role')->whereRaw('LOWER(email) = ?', [$email])->first();
+            if ($existingUser) {
+                if ($existingUser->role?->slug === 'jamaah') {
+                    $txError = 'Email ini sudah terdaftar sebagai akun jamaah. Klik tombol "Hubungkan ke Akun Jamaah" di bawah.';
+                } else {
+                    $roleName = $existingUser->role?->name ?? $existingUser->role?->slug ?? 'staf';
+                    $txError = "Email ini sudah dipakai akun {$roleName}. Gunakan email jamaah lain untuk Portal Jamaah.";
+                }
+
+                return;
+            }
+
+            // Sinkronkan email lead agar invite-accept otomatis menghubungkan booking ini
+            if ($booking->lead && Str::lower((string) $booking->lead->email) !== $email) {
+                $booking->lead->update(['email' => $email]);
+            }
+
+            // Cabut undangan lama yang masih pending agar hanya 1 link terakhir yang aktif
+            UserInvitation::where('email', $email)
+                ->where('role_id', $jamaahRole->id)
+                ->whereNull('accepted_at')
+                ->whereNull('revoked_at')
+                ->update(['revoked_at' => now()]);
+
+            $pair = UserInvitation::generateTokenPair();
+            $expiresAt = now()->addDays(7);
+
+            $invitation = UserInvitation::create([
+                'email' => $email,
+                'name' => $name,
+                'role_id' => $jamaahRole->id,
+                'invited_by' => auth()->id(),
+                'token_hash' => $pair['hash'],
+                'expires_at' => $expiresAt,
+            ]);
+
+            $inviteLocale = in_array($booking->lead?->preferred_locale, ['id', 'en', 'ar'], true)
+                ? $booking->lead->preferred_locale
+                : app()->getLocale();
+
+            $url = route('invite.accept', [
+                'locale' => $inviteLocale,
+                'token' => $pair['plain'],
+            ]);
+
+            $audit->log(
+                'invitation.created',
+                $invitation,
+                null,
+                [
+                    'booking_code' => $booking->booking_code,
+                    'email' => $email,
+                    'role' => 'jamaah',
+                ],
+                auth()->user()
+            );
+
+            $created = [
+                'booking_id' => $booking->id,
+                'booking_code' => $booking->booking_code,
+                'name' => $name,
+                'email' => $email,
+                'url' => $url,
+                'phone' => $this->normalizeWaPhone($booking->lead?->phone),
+                'expires' => $expiresAt->format('d M Y, H:i'),
+            ];
+        });
+
+        if ($txError || !$created) {
+            $this->flashError = $txError ?? 'Gagal membuat undangan Portal Jamaah.';
+
+            return;
+        }
+
+        $brand = SiteSetting::where('key', 'brand_wordmark')->first()?->localizedValue(app()->getLocale()) ?: __('ui.brand_wordmark');
+
+        $this->inviteName = $created['name'];
+        $this->inviteEmail = $created['email'];
+        $this->generatedInviteBookingId = $created['booking_id'];
+        $this->generatedInviteUrl = $created['url'];
+        $this->generatedInvitePhone = $created['phone'];
+        $this->generatedInviteMessage = "Assalamu'alaikum {$created['name']},\n\nPembayaran untuk booking *{$created['booking_code']}* telah terverifikasi. Silakan aktivasi akun Portal Jamaah {$brand} Anda melalui tautan berikut untuk memantau tagihan dan mengunggah dokumen keberangkatan:\n\n{$created['url']}\n\nTautan berlaku hingga {$created['expires']} (hanya dapat dipakai 1 kali).";
+
+        $this->flashSuccess = "Link undangan Portal Jamaah untuk {$created['email']} berhasil dibuat. Salin atau kirim sekarang karena tautan asli hanya ditampilkan sekali.";
+    }
+
+    public function revokePortalInvitation(int $invitationId, AuditLogService $audit): void
     {
         $this->ensureAuthorized();
         $this->flashSuccess = null;
         $this->flashError = null;
 
-        if (! $this->selectedBookingId) {
+        $revoked = DB::transaction(function () use ($audit, $invitationId) {
+            $invitation = UserInvitation::where('id', $invitationId)
+                ->whereHas('role', fn($q) => $q->where('slug', 'jamaah'))
+                ->whereNull('accepted_at')
+                ->whereNull('revoked_at')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$invitation) {
+                return null;
+            }
+
+            $invitation->forceFill(['revoked_at' => now()])->save();
+
+            $audit->log(
+                'invitation.revoked',
+                $invitation,
+                null,
+                ['email' => $invitation->email],
+                auth()->user()
+            );
+
+            return $invitation;
+        });
+
+        if (!$revoked) {
+            $this->flashError = 'Undangan tidak ditemukan atau sudah dipakai/dicabut sebelumnya.';
+
+            return;
+        }
+
+        if ($this->generatedInviteBookingId === $this->selectedBookingId) {
+            $this->generatedInviteUrl = null;
+            $this->generatedInviteBookingId = null;
+            $this->generatedInviteMessage = '';
+        }
+
+        $this->flashSuccess = "Undangan untuk {$revoked->email} berhasil dicabut.";
+    }
+
+    public function linkExistingJamaah(AuditLogService $audit): void
+    {
+        $this->ensureAuthorized();
+        $this->flashSuccess = null;
+        $this->flashError = null;
+
+        if (!$this->selectedBookingId) {
+            return;
+        }
+
+        $validated = $this->validate([
+            'inviteEmail' => ['required', 'email', 'max:150'],
+        ], [
+            'inviteEmail.required' => 'Email akun jamaah wajib diisi.',
+            'inviteEmail.email' => 'Format email belum valid.',
+        ]);
+
+        $email = Str::lower(trim($validated['inviteEmail']));
+        $txError = null;
+        $txSummary = null;
+
+        DB::transaction(function () use ($audit, $email, &$txError, &$txSummary) {
+            $booking = Booking::with('lead')
+                ->where('id', $this->selectedBookingId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($booking->user_id !== null) {
+                $txError = 'Booking ini sudah terhubung dengan akun jamaah.';
+
+                return;
+            }
+
+            if (!in_array($booking->status, ['partially_paid', 'paid', 'confirmed'], true)) {
+                $txError = 'Booking baru bisa dihubungkan ke Portal setelah pembayaran DP atau Pelunasan terverifikasi.';
+
+                return;
+            }
+
+            $existingUser = User::with('role')->whereRaw('LOWER(email) = ?', [$email])->first();
+            if (!$existingUser || $existingUser->role?->slug !== 'jamaah') {
+                $txError = 'Akun jamaah dengan email tersebut tidak ditemukan.';
+
+                return;
+            }
+
+            $booking->update(['user_id' => $existingUser->id]);
+
+            if ($booking->lead && empty($booking->lead->email)) {
+                $booking->lead->update(['email' => $email]);
+            }
+
+            $audit->log(
+                'booking.user_linked',
+                $booking,
+                ['user_id' => null],
+                ['user_id' => $existingUser->id, 'email' => $email],
+                auth()->user()
+            );
+
+            $txSummary = "Booking {$booking->booking_code} berhasil dihubungkan ke akun jamaah {$existingUser->name} ({$email}).";
+        });
+
+        if ($txError) {
+            $this->flashError = $txError;
+
+            return;
+        }
+
+        $this->flashSuccess = $txSummary;
+    }
+
+    public function cancelUnpaidBooking(AuditLogService $audit): void
+    {
+        $this->ensureAuthorized();
+        $this->flashSuccess = null;
+        $this->flashError = null;
+
+        if (!$this->selectedBookingId) {
             return;
         }
 
         $txError = null;
         $txSummary = null;
 
-        DB::transaction(function () use (&$txError, &$txSummary) {
+        DB::transaction(function () use ($audit, &$txError, &$txSummary) {
             $booking = Booking::where('id', $this->selectedBookingId)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -388,6 +723,7 @@ new class extends Component
                 }
             }
 
+            $oldStatus = $booking->status;
             $booking->invoices()
                 ->where('status', 'unpaid')
                 ->update(['status' => 'void']);
@@ -396,6 +732,14 @@ new class extends Component
                 'status' => 'cancelled',
                 'cancelled_at' => now(),
             ]);
+
+            $audit->log(
+                'booking.cancelled',
+                $booking,
+                ['status' => $oldStatus],
+                ['status' => 'cancelled'],
+                auth()->user()
+            );
 
             $txSummary = "Booking {$booking->booking_code} dibatalkan dan {$booking->pax_count} kursi sementara dikembalikan ke kuota tersedia.";
         });
@@ -475,7 +819,7 @@ new class extends Component
 
         $totalCollected = (int) Booking::sum('paid_amount');
 
-        $bookingsQuery = Booking::with(['package.translations', 'departure', 'lead', 'invoices'])
+        $bookingsQuery = Booking::with(['user', 'package.translations', 'departure', 'lead', 'invoices'])
             ->latest('id');
 
         if ($this->statusFilter === 'cancelled') {
@@ -505,14 +849,17 @@ new class extends Component
         $pendingInvoice = null;
         $pendingMeta = null;
         $pendingProof = null;
+        $latestInvitation = null;
+        $existingUserForEmail = null;
 
         if ($this->selectedBookingId) {
             $selectedBooking = Booking::with([
+                'user.role',
                 'package.translations',
                 'departure',
                 'lead',
-                'invoices' => fn ($q) => $q->latest('id'),
-                'documents' => fn ($q) => $q->where('document_type', 'payment_proof')->latest('id'),
+                'invoices' => fn($q) => $q->latest('id'),
+                'documents' => fn($q) => $q->where('document_type', 'payment_proof')->latest('id'),
             ])->find($this->selectedBookingId);
 
             if ($selectedBooking) {
@@ -520,6 +867,22 @@ new class extends Component
                 if ($pendingInvoice) {
                     $pendingMeta = $this->parseGatewayRef($pendingInvoice->gateway_reference);
                     $pendingProof = $this->findLinkedProof($selectedBooking, $pendingInvoice);
+                }
+
+                $lookupEmail = Str::lower(trim($this->inviteEmail ?: ($selectedBooking->lead?->email ?? '')));
+                if ($lookupEmail !== '' && filter_var($lookupEmail, FILTER_VALIDATE_EMAIL)) {
+                    $existingUserForEmail = User::with('role')
+                        ->whereRaw('LOWER(email) = ?', [$lookupEmail])
+                        ->first();
+
+                    $jamaahRole = Role::where('slug', 'jamaah')->first();
+                    if ($jamaahRole) {
+                        $latestInvitation = UserInvitation::with('role')
+                            ->where('email', $lookupEmail)
+                            ->where('role_id', $jamaahRole->id)
+                            ->latest('id')
+                            ->first();
+                    }
                 }
             }
         }
@@ -533,6 +896,8 @@ new class extends Component
             'pendingInvoice' => $pendingInvoice,
             'pendingMeta' => $pendingMeta,
             'pendingProof' => $pendingProof,
+            'latestInvitation' => $latestInvitation,
+            'existingUserForEmail' => $existingUserForEmail,
         ])->layout('layouts.admin')->title('Booking & Verifikasi Pembayaran — ' . $brandWordmark);
     }
 };
@@ -547,7 +912,7 @@ new class extends Component
                 Booking &amp; Verifikasi Pembayaran
             </h1>
             <p class="text-sm text-ink-muted">
-                Periksa mutasi transfer manual dari penyimpanan privat, setujui DP/Pelunasan, atau tolak bukti yang belum sesuai.
+                Periksa mutasi transfer manual dari penyimpanan privat, setujui DP/Pelunasan, lalu kirim undangan Portal Jamaah.
             </p>
         </div>
 
@@ -561,13 +926,13 @@ new class extends Component
         </div>
     </div>
 
-    @if ($flashSuccess && ! $selectedBooking)
+    @if ($flashSuccess && !$selectedBooking)
         <div class="rounded-xl border border-warm/40 bg-surface px-4 py-3 text-sm font-medium text-ink">
             {{ $flashSuccess }}
         </div>
     @endif
 
-    @if ($flashError && ! $selectedBooking)
+    @if ($flashError && !$selectedBooking)
         <div class="rounded-xl border border-red-700/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
             {{ $flashError }}
         </div>
@@ -661,6 +1026,9 @@ new class extends Component
                             <td class="px-5 py-4 align-top">
                                 <p class="font-medium text-ink">{{ $row->lead?->full_name ?? '—' }}</p>
                                 <p class="mt-0.5 font-mono text-[11px] text-ink-muted" dir="ltr">{{ $row->lead?->phone ?? '—' }}</p>
+                                @if ($row->user_id)
+                                    <p class="mt-0.5 text-[10px] font-medium text-warm">Portal aktif</p>
+                                @endif
                             </td>
 
                             <td class="px-5 py-4 align-top">
@@ -679,7 +1047,7 @@ new class extends Component
                                     <p class="mt-0.5 text-[11px] font-medium text-warm" dir="ltr">
                                         Cek {{ $this->typeLabel($rowPendingInv->type) }}: Rp {{ number_format((int) $rowPendingInv->amount, 0, ',', '.') }}
                                     </p>
-                                @elseif ($rowRemaining > 0 && ! in_array($row->status, ['cancelled', 'expired'], true))
+                                @elseif ($rowRemaining > 0 && !in_array($row->status, ['cancelled', 'expired'], true))
                                     <p class="mt-0.5 text-[11px] text-ink-soft" dir="ltr">
                                         Sisa: Rp {{ number_format($rowRemaining, 0, ',', '.') }}
                                     </p>
@@ -729,11 +1097,13 @@ new class extends Component
             $selDep = $selectedBooking->departure;
             $selIsFirstPayment = (int) $selectedBooking->paid_amount === 0;
             $selWillFullyPay = $pendingInvoice && ((int) $selectedBooking->paid_amount + (int) $pendingInvoice->amount) >= (int) $selectedBooking->total_amount;
+            $canInvite = in_array($selectedBooking->status, ['partially_paid', 'paid', 'confirmed'], true);
             $canCancel = (int) $selectedBooking->paid_amount === 0
-                && ! $pendingInvoice
-                && ! in_array($selectedBooking->status, ['cancelled'], true);
+                && !$pendingInvoice
+                && !in_array($selectedBooking->status, ['cancelled'], true);
             $isPreviewableImage = $pendingProof && in_array($pendingProof->mime_type, ['image/jpeg', 'image/png', 'image/webp'], true);
             $isPreviewablePdf = $pendingProof && $pendingProof->mime_type === 'application/pdf';
+            $hasFreshInviteLink = $generatedInviteUrl && $generatedInviteBookingId === $selectedBooking->id;
         @endphp
 
         <div
@@ -747,7 +1117,7 @@ new class extends Component
                 @click.stop
             >
                 {{-- Modal Header --}}
-                <div class="flex flex-wrap items-start justify-between gap-4 border-b border-hairline bg-surface px-6 py-5 rounded-t-2xl">
+                <div class="flex flex-wrap items-start justify-between gap-4 rounded-t-2xl border-b border-hairline bg-surface px-6 py-5">
                     <div class="space-y-1 text-start">
                         <div class="flex flex-wrap items-center gap-2.5">
                             <span class="font-mono text-sm font-medium text-ink" dir="ltr">{{ $selectedBooking->booking_code }}</span>
@@ -859,7 +1229,6 @@ new class extends Component
                                 </div>
                             </div>
 
-                            {{-- Private Storage Proof Viewer --}}
                             @if ($pendingProof)
                                 @php
                                     $proofViewUrl = route('admin.bookings.proof', ['locale' => $locale, 'document' => $pendingProof->id]);
@@ -911,7 +1280,6 @@ new class extends Component
                                 </p>
                             @endif
 
-                            {{-- Approve / Reject Action Bar --}}
                             <div class="flex flex-wrap items-center gap-3 pt-1">
                                 <x-ui.button type="button" size="sm" wire:click="toggleApproveConfirm">
                                     Setujui Pembayaran
@@ -969,6 +1337,190 @@ new class extends Component
                         </div>
                     @endif
 
+                    {{-- Undangan Portal Jamaah --}}
+                    <div class="space-y-4 rounded-2xl border border-hairline bg-surface p-5">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-soft">Akses Jamaah</p>
+                                <h3 class="mt-1 text-base font-semibold text-ink">Undangan Portal Jamaah</h3>
+                            </div>
+                            @if ($selectedBooking->user)
+                                <x-ui.badge variant="ink">Terhubung</x-ui.badge>
+                            @elseif ($canInvite)
+                                <x-ui.badge variant="warm">Siap Diundang</x-ui.badge>
+                            @else
+                                <x-ui.badge variant="muted">Belum Aktif</x-ui.badge>
+                            @endif
+                        </div>
+
+                        @if ($selectedBooking->user)
+                            <div class="rounded-xl border border-hairline bg-canvas p-4 text-xs">
+                                <p class="font-medium text-ink">{{ $selectedBooking->user->name }}</p>
+                                <p class="mt-0.5 font-mono text-ink-muted" dir="ltr">{{ $selectedBooking->user->email }}</p>
+                                <p class="mt-2 text-[11px] text-ink-soft">
+                                    Booking ini sudah aktif di Portal Jamaah. Jamaah bisa memantau status pembayaran dan mengunggah dokumen keberangkatan.
+                                </p>
+                            </div>
+                        @elseif (!$canInvite)
+                            <p class="text-xs leading-relaxed text-ink-muted">
+                                Undangan Portal Jamaah dapat dibuat setelah pembayaran DP atau Pelunasan diverifikasi oleh admin/sales.
+                            </p>
+                        @else
+                            <p class="text-xs leading-relaxed text-ink-muted">
+                                Buat tautan aktivasi sekali pakai (berlaku 7 hari) agar jamaah bisa membuat password, melihat tagihan, dan mengunggah dokumen keberangkatan di <span class="font-mono">/portal</span>.
+                            </p>
+
+                            {{-- Form Nama & Email Undangan --}}
+                            <div class="grid gap-3 sm:grid-cols-2">
+                                <div>
+                                    <label class="mb-1.5 block text-xs font-medium text-ink">Nama Jamaah *</label>
+                                    <input
+                                        type="text"
+                                        wire:model="inviteName"
+                                        placeholder="Nama lengkap pemesan"
+                                        class="w-full rounded-lg border border-hairline-strong bg-canvas px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none"
+                                    >
+                                    @error('inviteName') <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
+                                </div>
+
+                                <div>
+                                    <label class="mb-1.5 block text-xs font-medium text-ink">Email Undangan *</label>
+                                    <input
+                                        type="email"
+                                        dir="ltr"
+                                        wire:model.live.debounce.400ms="inviteEmail"
+                                        placeholder="jamaah@email.com"
+                                        class="w-full rounded-lg border border-hairline-strong bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-primary focus:outline-none"
+                                    >
+                                    @error('inviteEmail') <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
+                                </div>
+                            </div>
+
+                            {{-- Deteksi akun existing --}}
+                            @if ($existingUserForEmail)
+                                @if ($existingUserForEmail->role?->slug === 'jamaah')
+                                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warm/40 bg-canvas p-3.5 text-xs">
+                                        <div>
+                                            <p class="font-medium text-ink">Akun jamaah sudah terdaftar</p>
+                                            <p class="mt-0.5 text-ink-muted">
+                                                {{ $existingUserForEmail->name }} (<span class="font-mono" dir="ltr">{{ $existingUserForEmail->email }}</span>)
+                                            </p>
+                                        </div>
+                                        <x-ui.button type="button" size="sm" wire:click="linkExistingJamaah">
+                                            Hubungkan ke Akun Jamaah
+                                        </x-ui.button>
+                                    </div>
+                                @else
+                                    <div class="rounded-xl border border-red-700/30 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-400">
+                                        Email ini sudah terdaftar sebagai akun staf (<strong>{{ $existingUserForEmail->role?->name ?? $existingUserForEmail->role?->slug }}</strong>). Gunakan email jamaah lain untuk mengundang ke Portal.
+                                    </div>
+                                @endif
+                            @else
+                                {{-- Status undangan sebelumnya (jika ada) --}}
+                                @if ($latestInvitation)
+                                    @php
+                                        $invStatus = $latestInvitation->accepted_at
+                                            ? ['Sudah Diterima', 'ink']
+                                            : ($latestInvitation->revoked_at
+                                                ? ['Dicabut', 'muted']
+                                                : ($latestInvitation->expires_at->isPast()
+                                                    ? ['Kedaluwarsa', 'muted']
+                                                    : ['Menunggu Aktivasi', 'warm']));
+                                    @endphp
+                                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-canvas p-3.5 text-xs">
+                                        <div class="space-y-0.5">
+                                            <div class="flex items-center gap-2">
+                                                <x-ui.badge variant="{{ $invStatus[1] }}">{{ $invStatus[0] }}</x-ui.badge>
+                                                <span class="font-mono text-ink-muted" dir="ltr">{{ $latestInvitation->email }}</span>
+                                            </div>
+                                            <p class="text-[11px] text-ink-soft" dir="ltr">
+                                                Berlaku s/d: {{ $latestInvitation->expires_at?->format('d M Y, H:i') }}
+                                            </p>
+                                        </div>
+                                        @if (!$latestInvitation->accepted_at && !$latestInvitation->revoked_at)
+                                            <button
+                                                type="button"
+                                                wire:click="revokePortalInvitation({{ $latestInvitation->id }})"
+                                                class="text-[11px] font-medium text-red-700 underline-offset-2 hover:underline dark:text-red-400"
+                                            >
+                                                Cabut Undangan
+                                            </button>
+                                        @endif
+                                    </div>
+                                @endif
+
+                                <div class="flex flex-wrap items-center gap-2.5">
+                                    <x-ui.button type="button" size="sm" wire:click="generatePortalInvitation" wire:loading.attr="disabled">
+                                        <span wire:loading.remove wire:target="generatePortalInvitation">
+                                            {{ $latestInvitation && !$latestInvitation->accepted_at ? 'Buat Ulang Link Undangan' : 'Buat Link Undangan Portal' }}
+                                        </span>
+                                        <span wire:loading wire:target="generatePortalInvitation">Membuat Link...</span>
+                                    </x-ui.button>
+                                </div>
+                            @endif
+
+                            {{-- Link Undangan Sekali Tampil --}}
+                            @if ($hasFreshInviteLink)
+                                <div
+                                    class="space-y-3 rounded-xl border border-warm/45 bg-canvas p-4 text-xs"
+                                    x-data="{
+                                        copiedKey: null,
+                                        copyText(val, key) {
+                                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                                                navigator.clipboard.writeText(val);
+                                            }
+                                            this.copiedKey = key;
+                                            setTimeout(() => { if (this.copiedKey === key) this.copiedKey = null; }, 1800);
+                                        }
+                                    }"
+                                >
+                                    <p class="font-semibold text-warm">
+                                        Tautan aktivasi hanya ditampilkan sekali — segera salin atau kirim ke jamaah:
+                                    </p>
+
+                                    <input
+                                        type="text"
+                                        readonly
+                                        dir="ltr"
+                                        value="{{ $generatedInviteUrl }}"
+                                        class="w-full rounded-lg border border-hairline-strong bg-surface px-3 py-2 font-mono text-[11px] text-ink"
+                                    >
+
+                                    <div class="flex flex-wrap gap-2">
+                                        <button
+                                            type="button"
+                                            @click="copyText(@js($generatedInviteUrl), 'url')"
+                                            class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors hover:bg-surface-alt"
+                                        >
+                                            <span x-show="copiedKey !== 'url'">Salin Link</span>
+                                            <span x-show="copiedKey === 'url'" x-cloak class="text-warm">Link Tersalin</span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            @click="copyText(@js($generatedInviteMessage), 'wa')"
+                                            class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors hover:bg-surface-alt"
+                                        >
+                                            <span x-show="copiedKey !== 'wa'">Salin Pesan WA</span>
+                                            <span x-show="copiedKey === 'wa'" x-cloak class="text-warm">Pesan Tersalin</span>
+                                        </button>
+
+                                        @if ($generatedInvitePhone !== '')
+                                            <a
+                                                href="https://wa.me/{{ $generatedInvitePhone }}?text={{ rawurlencode($generatedInviteMessage) }}"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="inline-flex items-center rounded-lg bg-primary px-3 py-1.5 font-medium text-primary-ink transition-opacity hover:opacity-90"
+                                            >
+                                                Kirim via WhatsApp ↗
+                                            </a>
+                                        @endif
+                                    </div>
+                                </div>
+                            @endif
+                        @endif
+                    </div>
+
                     {{-- Invoice History --}}
                     <div class="overflow-hidden rounded-xl border border-hairline bg-surface">
                         <div class="border-b border-hairline px-4 py-3">
@@ -1004,14 +1556,22 @@ new class extends Component
                                             </td>
                                             <td class="px-4 py-3 text-end">
                                                 @if ($linkedDoc)
-                                                    <a
-                                                        href="{{ route('admin.bookings.proof', ['locale' => $locale, 'document' => $linkedDoc->id]) }}"
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        class="text-[11px] font-medium text-warm underline-offset-2 hover:underline"
-                                                    >
-                                                        Lihat
-                                                    </a>
+                                                    <div class="inline-flex items-center justify-end gap-3">
+                                                        <a
+                                                            href="{{ route('admin.bookings.proof', ['locale' => $locale, 'document' => $linkedDoc->id]) }}"
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            class="text-[11px] font-medium text-warm underline-offset-2 hover:underline"
+                                                        >
+                                                            Lihat
+                                                        </a>
+                                                        <a
+                                                            href="{{ route('admin.bookings.proof', ['locale' => $locale, 'document' => $linkedDoc->id, 'download' => 1]) }}"
+                                                            class="text-[11px] font-medium text-ink-muted underline-offset-2 hover:text-ink hover:underline"
+                                                        >
+                                                            Unduh
+                                                        </a>
+                                                    </div>
                                                 @else
                                                     <span class="text-ink-soft">—</span>
                                                 @endif
@@ -1030,7 +1590,7 @@ new class extends Component
                     {{-- Cancel Unpaid Action --}}
                     @if ($canCancel)
                         <div class="border-t border-hairline pt-4">
-                            @if (! $confirmCancel)
+                            @if (!$confirmCancel)
                                 <button
                                     type="button"
                                     wire:click="toggleCancelConfirm"
@@ -1066,7 +1626,7 @@ new class extends Component
                 </div>
 
                 {{-- Modal Footer --}}
-                <div class="flex items-center justify-between border-t border-hairline bg-surface px-6 py-3.5 rounded-b-2xl text-xs">
+                <div class="flex items-center justify-between rounded-b-2xl border-t border-hairline bg-surface px-6 py-3.5 text-xs">
                     <a
                         href="{{ route('payment.show', ['locale' => $locale, 'code' => $selectedBooking->booking_code]) }}"
                         target="_blank"

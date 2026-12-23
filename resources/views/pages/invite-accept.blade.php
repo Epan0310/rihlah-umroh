@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Booking;
 use App\Models\User;
 use App\Models\UserInvitation;
 use App\Services\AuditLogService;
@@ -80,11 +81,28 @@ new class extends Component {
 
             $invitation->forceFill(['accepted_at' => now()])->save();
 
+            // Hubungkan otomatis booking tanpa pemilik yang email lead-nya cocok
+            $linkedBookingIds = [];
+            if ($invitation->role?->slug === 'jamaah') {
+                $linkedBookingIds = Booking::whereNull('user_id')
+                    ->whereHas('lead', fn($q) => $q->whereRaw('LOWER(email) = ?', [$email]))
+                    ->pluck('id')
+                    ->all();
+
+                if (!empty($linkedBookingIds)) {
+                    Booking::whereIn('id', $linkedBookingIds)->update(['user_id' => $user->id]);
+                }
+            }
+
             $audit->log(
                 'invitation.accepted',
                 $user,
                 null,
-                ['invitation_id' => $invitation->id, 'role' => $invitation->role->slug],
+                [
+                    'invitation_id' => $invitation->id,
+                    'role' => $invitation->role->slug,
+                    'linked_booking_ids' => $linkedBookingIds,
+                ],
                 $user
             );
 

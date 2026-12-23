@@ -1,14 +1,325 @@
 <?php
 
+use App\Models\Booking;
+use App\Models\BookingDocument;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 new class extends Component {
+    use WithFileUploads;
+
+    public ?int $selectedBookingId = null;
+
+    // Upload dokumen keberangkatan
+    public string $docType = 'ktp';
+    public $docFile = null;
+
+    public ?string $flashSuccess = null;
+    public ?string $flashError = null;
+
+    public function mount(): void
+    {
+        $first = Booking::where('user_id', Auth::id())->latest('id')->first();
+        $this->selectedBookingId = $first?->id;
+    }
+
+    public function selectBooking(int $bookingId): void
+    {
+        $exists = Booking::where('id', $bookingId)
+            ->where('user_id', Auth::id())
+            ->exists();
+
+        if (!$exists) {
+            return;
+        }
+
+        $this->selectedBookingId = $bookingId;
+        $this->reset(['docFile']);
+        $this->flashSuccess = null;
+        $this->flashError = null;
+        $this->resetValidation();
+    }
+
+    public function uploadDocument(): void
+    {
+        $this->flashSuccess = null;
+        $this->flashError = null;
+        $locale = app()->getLocale();
+
+        $user = Auth::user();
+        abort_unless($user && $user->hasRole('jamaah'), 403);
+
+        if (!$this->selectedBookingId) {
+            return;
+        }
+
+        $throttleKey = 'portal-doc:' . $user->id;
+        if (RateLimiter::tooManyAttempts($throttleKey, 10)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            $this->flashError = match ($locale) {
+                'en' => "Too many uploads. Please wait {$seconds} seconds.",
+                'ar' => "عدد كبير من محاولات الرفع. يُرجى الانتظار {$seconds} ثانية.",
+                default => "Terlalu banyak percobaan unggah. Mohon tunggu {$seconds} detik.",
+            };
+
+            return;
+        }
+
+        $validated = $this->validate([
+            'docType' => ['required', Rule::in(['ktp', 'passport', 'kk', 'vaccine_meningitis', 'photo', 'other'])],
+            'docFile' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:4096'],
+        ], [
+            'docFile.required' => $locale === 'en' ? 'Please choose a file first.' : ($locale === 'ar' ? 'يُرجى اختيار ملف أولاً.' : 'Pilih file dokumen terlebih dahulu.'),
+            'docFile.mimes' => $locale === 'en' ? 'Allowed formats: JPG, PNG, WebP, or PDF.' : ($locale === 'ar' ? 'الصيغ المسموحة: JPG أو PNG أو WebP أو PDF.' : 'Format file harus JPG, PNG, WebP, atau PDF.'),
+            'docFile.max' => $locale === 'en' ? 'Maximum file size is 4 MB.' : ($locale === 'ar' ? 'الحد الأقصى لحجم الملف 4 ميجابايت.' : 'Ukuran file maksimal 4 MB.'),
+        ]);
+
+        RateLimiter::hit($throttleKey, 60);
+
+        $storedPath = null;
+
+        try {
+            DB::transaction(function () use ($user, $validated, &$storedPath) {
+                $booking = Booking::where('id', $this->selectedBookingId)
+                    ->where('user_id', $user->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $storedPath = $this->docFile->store('booking-documents/' . $booking->booking_code, 'local');
+                $realPath = $this->docFile->getRealPath();
+                $checksum = $realPath && file_exists($realPath) ? hash_file('sha256', $realPath) : null;
+
+                BookingDocument::create([
+                    'booking_id' => $booking->id,
+                    'uploaded_by' => $user->id,
+                    'document_type' => $validated['docType'],
+                    'original_name' => Str::limit($this->docFile->getClientOriginalName(), 250, ''),
+                    'disk' => 'local',
+                    'storage_path' => $storedPath,
+                    'mime_type' => Str::limit($this->docFile->getMimeType() ?: 'application/octet-stream', 100, ''),
+                    'file_size' => (int) $this->docFile->getSize(),
+                    'checksum_sha256' => $checksum,
+                    'status' => 'pending',
+                ]);
+            });
+        } catch (\Throwable $e) {
+            if ($storedPath) {
+                Storage::disk('local')->delete($storedPath);
+            }
+            throw $e;
+        }
+
+        $this->reset(['docFile']);
+        $this->flashSuccess = match ($locale) {
+            'en' => 'Document uploaded securely and queued for team verification.',
+            'ar' => 'تم رفع المستند بأمان وهو بانتظار مراجعة الفريق.',
+            default => 'Dokumen berhasil diunggah secara aman dan masuk antrean verifikasi tim.',
+        };
+    }
+
+    private function labels(string $locale): array
+    {
+        return match ($locale) {
+            'en' => [
+                'no_booking_title' => 'No bookings linked yet',
+                'no_booking_body' => 'Once your payment is verified and linked by our concierge team, your itinerary, invoices, and document uploads will appear here.',
+                'booking_summary' => 'Active Booking',
+                'departure' => 'Departure',
+                'room' => 'Room',
+                'pax' => 'Pilgrims',
+                'total' => 'Total',
+                'paid' => 'Verified Paid',
+                'remaining' => 'Remaining Balance',
+                'pay_now' => 'Continue Payment',
+                'view_payment' => 'View Invoices & Receipts',
+                'history_title' => 'Invoice History',
+                'col_invoice' => 'Invoice',
+                'col_type' => 'Type',
+                'col_amount' => 'Amount',
+                'col_status' => 'Status',
+                'docs_title' => 'Travel Documents',
+                'docs_sub' => 'Files are stored in private encrypted storage — visible only to you and our concierge team.',
+                'doc_type' => 'Document Type',
+                'doc_file' => 'File (JPG / PNG / WebP / PDF, max 4 MB)',
+                'uploading' => 'Uploading...',
+                'upload_btn' => 'Upload Document',
+                'no_docs' => 'No travel documents uploaded yet.',
+                'view' => 'View',
+                'download' => 'Download',
+                'reason' => 'Note',
+                'type_dp' => 'DP',
+                'type_settlement' => 'Settlement',
+                'type_installment' => 'Installment',
+                'inv_unpaid' => 'Unpaid',
+                'inv_pending' => 'Pending Verification',
+                'inv_paid' => 'Paid',
+                'inv_expired' => 'Expired',
+                'inv_void' => 'Rejected / Void',
+                'inv_refunded' => 'Refunded',
+                'bk_pending_payment' => 'Awaiting Payment',
+                'bk_pending_verification' => 'Pending Verification',
+                'bk_partially_paid' => 'DP Paid',
+                'bk_confirmed' => 'Confirmed',
+                'bk_paid' => 'Paid in Full',
+                'bk_cancelled' => 'Cancelled',
+                'bk_expired' => 'Expired',
+                'doc_pending' => 'Pending Review',
+                'doc_verified' => 'Verified',
+                'doc_rejected' => 'Rejected',
+                'dt_ktp' => 'National ID (KTP)',
+                'dt_passport' => 'Passport',
+                'dt_kk' => 'Family Card (KK)',
+                'dt_vaccine_meningitis' => 'Meningitis Vaccine',
+                'dt_photo' => 'Formal Photo',
+                'dt_other' => 'Other Document',
+            ],
+            'ar' => [
+                'no_booking_title' => 'لا توجد حجوزات مرتبطة بعد',
+                'no_booking_body' => 'بمجرد تأكيد الدفع وربط الحجز من قبل فريقنا، ستظهر تفاصيل الرحلة والفواتير ورفع المستندات هنا.',
+                'booking_summary' => 'الحجز النشط',
+                'departure' => 'الموعد',
+                'room' => 'الغرفة',
+                'pax' => 'المعتمرون',
+                'total' => 'الإجمالي',
+                'paid' => 'المدفوع والمؤكد',
+                'remaining' => 'المتبقي',
+                'pay_now' => 'إكمال الدفع',
+                'view_payment' => 'عرض الفواتير والإيصالات',
+                'history_title' => 'سجل الفواتير',
+                'col_invoice' => 'الفاتورة',
+                'col_type' => 'النوع',
+                'col_amount' => 'المبلغ',
+                'col_status' => 'الحالة',
+                'docs_title' => 'مستندات السفر',
+                'docs_sub' => 'تُحفظ الملفات في مساحة خاصة لا يطلع عليها إلا أنت وفريقنا.',
+                'doc_type' => 'نوع المستند',
+                'doc_file' => 'الملف (JPG / PNG / WebP / PDF، حد أقصى 4 ميجابايت)',
+                'uploading' => 'جارٍ الرفع...',
+                'upload_btn' => 'رفع المستند',
+                'no_docs' => 'لم تُرفع أي مستندات سفر بعد.',
+                'view' => 'عرض',
+                'download' => 'تحميل',
+                'reason' => 'السبب',
+                'type_dp' => 'عربون',
+                'type_settlement' => 'سداد',
+                'type_installment' => 'دفعة',
+                'inv_unpaid' => 'غير مدفوع',
+                'inv_pending' => 'قيد المراجعة',
+                'inv_paid' => 'مدفوع',
+                'inv_expired' => 'منتهي',
+                'inv_void' => 'مرفوض / ملغى',
+                'inv_refunded' => 'مسترد',
+                'bk_pending_payment' => 'بانتظار الدفع',
+                'bk_pending_verification' => 'قيد التحقق',
+                'bk_partially_paid' => 'مدفوع العربون',
+                'bk_confirmed' => 'مؤكد',
+                'bk_paid' => 'مدفوع بالكامل',
+                'bk_cancelled' => 'ملغى',
+                'bk_expired' => 'منتهي',
+                'doc_pending' => 'قيد المراجعة',
+                'doc_verified' => 'معتمد',
+                'doc_rejected' => 'مرفوض',
+                'dt_ktp' => 'الهوية',
+                'dt_passport' => 'جواز السفر',
+                'dt_kk' => 'بطاقة العائلة',
+                'dt_vaccine_meningitis' => 'لقاح الحمى الشوكية',
+                'dt_photo' => 'صورة شخصية',
+                'dt_other' => 'مستند آخر',
+            ],
+            default => [
+                'no_booking_title' => 'Belum ada booking terhubung',
+                'no_booking_body' => 'Setelah pembayaran diverifikasi dan booking dihubungkan oleh tim concierge, rincian keberangkatan, tagihan, dan upload dokumen akan tampil di sini.',
+                'booking_summary' => 'Booking Aktif',
+                'departure' => 'Jadwal Berangkat',
+                'room' => 'Tipe Kamar',
+                'pax' => 'Jumlah Jamaah',
+                'total' => 'Total Biaya',
+                'paid' => 'Sudah Terverifikasi',
+                'remaining' => 'Sisa Tagihan',
+                'pay_now' => 'Lanjutkan Pembayaran',
+                'view_payment' => 'Lihat Invoice & Pembayaran',
+                'history_title' => 'Riwayat Invoice',
+                'col_invoice' => 'Invoice',
+                'col_type' => 'Skema',
+                'col_amount' => 'Nominal',
+                'col_status' => 'Status',
+                'docs_title' => 'Dokumen Keberangkatan',
+                'docs_sub' => 'Seluruh file disimpan di penyimpanan privat — hanya dapat diakses oleh Anda dan tim concierge.',
+                'doc_type' => 'Jenis Dokumen',
+                'doc_file' => 'File Dokumen (JPG / PNG / WebP / PDF, maks. 4 MB)',
+                'uploading' => 'Mengunggah...',
+                'upload_btn' => 'Unggah Dokumen',
+                'no_docs' => 'Belum ada dokumen keberangkatan yang diunggah.',
+                'view' => 'Lihat',
+                'download' => 'Unduh',
+                'reason' => 'Alasan',
+                'type_dp' => 'DP',
+                'type_settlement' => 'Pelunasan',
+                'type_installment' => 'Cicilan',
+                'inv_unpaid' => 'Belum Bayar',
+                'inv_pending' => 'Menunggu Verifikasi',
+                'inv_paid' => 'Lunas',
+                'inv_expired' => 'Kedaluwarsa',
+                'inv_void' => 'Ditolak / Batal',
+                'inv_refunded' => 'Refund',
+                'bk_pending_payment' => 'Menunggu Pembayaran',
+                'bk_pending_verification' => 'Menunggu Verifikasi',
+                'bk_partially_paid' => 'DP Terbayar',
+                'bk_confirmed' => 'Terkonfirmasi',
+                'bk_paid' => 'Lunas',
+                'bk_cancelled' => 'Dibatalkan',
+                'bk_expired' => 'Kedaluwarsa',
+                'doc_pending' => 'Menunggu Cek',
+                'doc_verified' => 'Terverifikasi',
+                'doc_rejected' => 'Ditolak',
+                'dt_ktp' => 'KTP',
+                'dt_passport' => 'Paspor',
+                'dt_kk' => 'Kartu Keluarga (KK)',
+                'dt_vaccine_meningitis' => 'Buku Kuning / Vaksin Meningitis',
+                'dt_photo' => 'Pas Foto',
+                'dt_other' => 'Dokumen Lainnya',
+            ],
+        };
+    }
+
     public function render()
     {
+        $locale = app()->getLocale();
         $user = Auth::user()->load('role');
 
-        return $this->view(['user' => $user])
+        $bookings = Booking::with([
+            'package.translations',
+            'departure',
+            'invoices' => fn($q) => $q->latest('id'),
+            'documents' => fn($q) => $q->latest('id'),
+        ])
+            ->where('user_id', $user->id)
+            ->latest('id')
+            ->get();
+
+        $activeBooking = $bookings->firstWhere('id', $this->selectedBookingId) ?? $bookings->first();
+        if ($activeBooking && $this->selectedBookingId !== $activeBooking->id) {
+            $this->selectedBookingId = $activeBooking->id;
+        }
+
+        $travelDocs = $activeBooking
+            ? $activeBooking->documents->where('document_type', '!=', 'payment_proof')->values()
+            : collect();
+
+        return $this->view([
+            'locale' => $locale,
+            't' => $this->labels($locale),
+            'user' => $user,
+            'bookings' => $bookings,
+            'activeBooking' => $activeBooking,
+            'travelDocs' => $travelDocs,
+        ])
             ->layout('layouts.app')
             ->title(__('auth.portal_eyebrow') . ' — ' . __('ui.brand_wordmark'));
     }
@@ -29,7 +340,7 @@ new class extends Component {
                 <p class="mt-2 text-sm text-ink-muted">{{ __('auth.portal_subtitle') }}</p>
             </div>
 
-            <form method="POST" action="{{ route('logout', ['locale' => app()->getLocale()]) }}">
+            <form method="POST" action="{{ route('logout', ['locale' => $locale]) }}">
                 @csrf
                 <x-ui.button type="submit" variant="outline" size="sm">
                     {{ __('auth.logout') }}
@@ -47,6 +358,251 @@ new class extends Component {
                 <x-ui.badge variant="ink">{{ $user->role?->name }}</x-ui.badge>
             </div>
         </x-ui.card>
+
+        @if ($bookings->isEmpty())
+            <x-ui.card class="space-y-2 p-6">
+                <h2 class="text-base font-semibold text-ink">{{ $t['no_booking_title'] }}</h2>
+                <p class="text-sm leading-relaxed text-ink-muted">{{ $t['no_booking_body'] }}</p>
+            </x-ui.card>
+        @else
+            @if ($bookings->count() > 1)
+                <div class="flex flex-wrap gap-2">
+                    @foreach ($bookings as $bkItem)
+                        <button
+                            type="button"
+                            wire:click="selectBooking({{ $bkItem->id }})"
+                            class="rounded-full border px-3.5 py-1.5 font-mono text-xs transition-colors {{ $activeBooking?->id === $bkItem->id ? 'border-primary bg-primary text-primary-ink' : 'border-hairline bg-surface text-ink-muted hover:border-hairline-strong hover:text-ink' }}"
+                            dir="ltr"
+                        >
+                            {{ $bkItem->booking_code }}
+                        </button>
+                    @endforeach
+                </div>
+            @endif
+
+            @if ($activeBooking)
+                @php
+                    $pkgName = $activeBooking->package?->translation($locale)?->name ?? $activeBooking->package?->slug ?? '—';
+                    $remaining = max(0, (int) $activeBooking->total_amount - (int) $activeBooking->paid_amount);
+                    $progressPct = (int) $activeBooking->total_amount > 0
+                        ? min(100, (int) round(((int) $activeBooking->paid_amount / (int) $activeBooking->total_amount) * 100))
+                        : 0;
+                    $badgeVariant = in_array($activeBooking->status, ['paid', 'confirmed'], true)
+                        ? 'ink'
+                        : (in_array($activeBooking->status, ['partially_paid', 'pending_verification'], true) ? 'warm' : 'muted');
+                @endphp
+
+                {{-- Ringkasan Booking Aktif --}}
+                <x-ui.card class="space-y-5 p-6 sm:p-7">
+                    <div class="flex flex-wrap items-start justify-between gap-4">
+                        <div>
+                            <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-warm">{{ $t['booking_summary'] }}</p>
+                            <h2 class="font-display mt-1 text-3xl font-normal text-ink rtl:font-sans rtl:text-2xl rtl:font-semibold">
+                                {{ $pkgName }}
+                            </h2>
+                            <p class="mt-1 font-mono text-xs text-ink-soft" dir="ltr">
+                                {{ $activeBooking->booking_code }}
+                            </p>
+                        </div>
+
+                        <x-ui.badge variant="{{ $badgeVariant }}">
+                            {{ $t['bk_' . $activeBooking->status] ?? ucfirst(str_replace('_', ' ', $activeBooking->status)) }}
+                        </x-ui.badge>
+                    </div>
+
+                    <div class="grid gap-4 rounded-xl border border-hairline bg-canvas p-4 text-xs sm:grid-cols-3">
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['departure'] }}</p>
+                            <p class="mt-1 font-mono text-ink" dir="ltr">
+                                {{ $activeBooking->departure?->departure_date?->format('d M Y') ?? '—' }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['room'] }}</p>
+                            <p class="mt-1 text-ink">{{ ucfirst($activeBooking->room_type) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['pax'] }}</p>
+                            <p class="mt-1 font-mono text-ink" dir="ltr">{{ $activeBooking->pax_count }}</p>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2.5 text-xs">
+                        <div class="h-2 w-full overflow-hidden rounded-full bg-surface-alt">
+                            <div class="h-full rounded-full bg-warm transition-all" style="width: {{ $progressPct }}%"></div>
+                        </div>
+
+                        <div class="grid gap-3 sm:grid-cols-3">
+                            <div>
+                                <p class="text-ink-soft">{{ $t['total'] }}</p>
+                                <p class="mt-0.5 font-mono text-sm font-medium text-ink" dir="ltr">
+                                    Rp {{ number_format((int) $activeBooking->total_amount, 0, ',', '.') }}
+                                </p>
+                            </div>
+                            <div>
+                                <p class="text-ink-soft">{{ $t['paid'] }}</p>
+                                <p class="mt-0.5 font-mono text-sm font-medium text-ink" dir="ltr">
+                                    Rp {{ number_format((int) $activeBooking->paid_amount, 0, ',', '.') }} ({{ $progressPct }}%)
+                                </p>
+                            </div>
+                            <div>
+                                <p class="text-ink-soft">{{ $t['remaining'] }}</p>
+                                <p class="mt-0.5 font-mono text-sm font-medium text-warm" dir="ltr">
+                                    Rp {{ number_format($remaining, 0, ',', '.') }}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <x-ui.button
+                            href="{{ route('payment.show', ['locale' => $locale, 'code' => $activeBooking->booking_code]) }}"
+                            variant="{{ $remaining > 0 && !in_array($activeBooking->status, ['cancelled', 'expired'], true) ? 'primary' : 'outline' }}"
+                            size="sm"
+                        >
+                            {{ $remaining > 0 && !in_array($activeBooking->status, ['cancelled', 'expired'], true) ? $t['pay_now'] : $t['view_payment'] }}
+                        </x-ui.button>
+                    </div>
+                </x-ui.card>
+
+                {{-- Upload Dokumen Keberangkatan --}}
+                <x-ui.card class="space-y-5 p-6 sm:p-7">
+                    <div>
+                        <h3 class="text-xs font-semibold uppercase tracking-[0.18em] text-ink">{{ $t['docs_title'] }}</h3>
+                        <p class="mt-1 text-xs text-ink-muted">{{ $t['docs_sub'] }}</p>
+                    </div>
+
+                    @if ($flashSuccess)
+                        <div class="rounded-xl border border-warm/40 bg-canvas px-4 py-3 text-xs font-medium text-ink">
+                            {{ $flashSuccess }}
+                        </div>
+                    @endif
+
+                    @if ($flashError)
+                        <div class="rounded-xl border border-red-700/30 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-400">
+                            {{ $flashError }}
+                        </div>
+                    @endif
+
+                    <form wire:submit="uploadDocument" class="grid gap-4 rounded-xl border border-hairline bg-canvas p-4 sm:grid-cols-12">
+                        <div class="sm:col-span-4">
+                            <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['doc_type'] }}</label>
+                            <select
+                                wire:model="docType"
+                                class="w-full rounded-lg border border-hairline-strong bg-surface px-3 py-2.5 text-xs text-ink focus:border-primary focus:outline-none"
+                            >
+                                <option value="ktp">{{ $t['dt_ktp'] }}</option>
+                                <option value="passport">{{ $t['dt_passport'] }}</option>
+                                <option value="kk">{{ $t['dt_kk'] }}</option>
+                                <option value="vaccine_meningitis">{{ $t['dt_vaccine_meningitis'] }}</option>
+                                <option value="photo">{{ $t['dt_photo'] }}</option>
+                                <option value="other">{{ $t['dt_other'] }}</option>
+                            </select>
+                        </div>
+
+                        <div class="sm:col-span-8">
+                            <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['doc_file'] }}</label>
+                            <input
+                                type="file"
+                                wire:model="docFile"
+                                accept="image/jpeg,image/png,image/webp,application/pdf"
+                                class="block w-full rounded-lg border border-dashed border-hairline-strong bg-surface p-2 text-xs text-ink-muted file:me-3 file:rounded-lg file:border file:border-hairline-strong file:bg-canvas file:px-3 file:py-1 file:text-xs file:font-medium file:text-ink"
+                            >
+                            <p wire:loading wire:target="docFile" class="mt-1 text-xs font-medium text-warm">{{ $t['uploading'] }}</p>
+                            @error('docFile') <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
+                        </div>
+
+                        <div class="sm:col-span-12">
+                            <x-ui.button type="submit" size="sm" wire:loading.attr="disabled" wire:target="uploadDocument,docFile">
+                                <span wire:loading.remove wire:target="uploadDocument">{{ $t['upload_btn'] }}</span>
+                                <span wire:loading wire:target="uploadDocument">{{ $t['uploading'] }}</span>
+                            </x-ui.button>
+                        </div>
+                    </form>
+
+                    @if ($travelDocs->isEmpty())
+                        <p class="text-xs text-ink-soft">{{ $t['no_docs'] }}</p>
+                    @else
+                        <div class="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline">
+                            @foreach ($travelDocs as $doc)
+                                <div wire:key="pdoc-{{ $doc->id }}" class="flex flex-wrap items-center justify-between gap-3 bg-canvas p-3.5 text-xs">
+                                    <div class="min-w-0 space-y-0.5">
+                                        <p class="font-medium text-ink">
+                                            {{ $t['dt_' . $doc->document_type] ?? strtoupper($doc->document_type) }}
+                                        </p>
+                                        <p class="truncate font-mono text-[11px] text-ink-soft" dir="ltr">
+                                            {{ $doc->original_name }} · {{ number_format($doc->file_size / 1024, 1) }} KB
+                                        </p>
+                                        @if ($doc->status === 'rejected' && $doc->rejection_reason)
+                                            <p class="text-[11px] text-red-700 dark:text-red-400">
+                                                {{ $t['reason'] }}: {{ $doc->rejection_reason }}
+                                            </p>
+                                        @endif
+                                    </div>
+
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <x-ui.badge variant="{{ $doc->status === 'verified' ? 'ink' : ($doc->status === 'pending' ? 'warm' : 'muted') }}">
+                                            {{ $t['doc_' . $doc->status] ?? ucfirst($doc->status) }}
+                                        </x-ui.badge>
+                                        <a
+                                            href="{{ route('portal.document', ['locale' => $locale, 'document' => $doc->id]) }}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="rounded-lg border border-hairline-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt"
+                                        >
+                                            {{ $t['view'] }}
+                                        </a>
+                                        <a
+                                            href="{{ route('portal.document', ['locale' => $locale, 'document' => $doc->id, 'download' => 1]) }}"
+                                            class="rounded-lg border border-hairline-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt"
+                                        >
+                                            {{ $t['download'] }}
+                                        </a>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </x-ui.card>
+
+                {{-- Riwayat Invoice --}}
+                @if ($activeBooking->invoices->isNotEmpty())
+                    <x-ui.card padding="p-0" class="overflow-hidden">
+                        <div class="border-b border-hairline px-5 py-4">
+                            <h3 class="text-xs font-semibold uppercase tracking-[0.16em] text-ink">{{ $t['history_title'] }}</h3>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-start text-xs">
+                                <thead class="bg-surface-alt/50 text-[10px] uppercase tracking-[0.14em] text-ink-soft">
+                                    <tr>
+                                        <th class="px-5 py-3 text-start font-medium">{{ $t['col_invoice'] }}</th>
+                                        <th class="px-5 py-3 text-start font-medium">{{ $t['col_type'] }}</th>
+                                        <th class="px-5 py-3 text-start font-medium">{{ $t['col_amount'] }}</th>
+                                        <th class="px-5 py-3 text-end font-medium">{{ $t['col_status'] }}</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-hairline">
+                                    @foreach ($activeBooking->invoices as $inv)
+                                        <tr wire:key="pinv-{{ $inv->id }}">
+                                            <td class="px-5 py-3.5 font-mono text-[11px] text-ink" dir="ltr">{{ $inv->invoice_number }}</td>
+                                            <td class="px-5 py-3.5 text-ink-muted">{{ $t['type_' . $inv->type] ?? strtoupper($inv->type) }}</td>
+                                            <td class="px-5 py-3.5 font-mono text-ink" dir="ltr">
+                                                Rp {{ number_format((int) $inv->amount, 0, ',', '.') }}
+                                            </td>
+                                            <td class="px-5 py-3.5 text-end">
+                                                <x-ui.badge variant="{{ $inv->status === 'paid' ? 'ink' : ($inv->status === 'pending' ? 'warm' : 'muted') }}">
+                                                    {{ $t['inv_' . $inv->status] ?? ucfirst($inv->status) }}
+                                                </x-ui.badge>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </x-ui.card>
+                @endif
+            @endif
+        @endif
 
         <x-ui.callout>
             {{ __('auth.portal_notice') }}
