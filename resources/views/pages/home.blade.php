@@ -2,87 +2,24 @@
 
 use App\Models\Destination;
 use App\Models\HomepageSection;
-use App\Models\Lead;
 use App\Models\Package;
 use App\Models\SiteSetting;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 new class extends Component
 {
-    public string $leadName = '';
-    public string $leadEmail = '';
-    public string $leadPhone = '';
-    public string $leadPackageId = '';
-    public string $leadMonth = '';
-    public $leadPax = 2;
-    public string $leadRoom = 'quad';
-    public string $leadNotes = '';
-    public ?string $leadSuccessRef = null;
-    public ?string $leadError = null;
-
-    public function submitLead(): void
+    private function normalizeWaPhone(?string $phone): string
     {
-        $this->leadSuccessRef = null;
-        $this->leadError = null;
-
-        $throttleKey = 'lead-form:' . request()->ip();
-        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
-            $seconds = RateLimiter::availableIn($throttleKey);
-            $locale = app()->getLocale();
-            $this->leadError = match ($locale) {
-                'en' => "Too many requests. Please wait {$seconds} seconds before trying again.",
-                'ar' => "عدد كبير من الطلبات. يُرجى الانتظار {$seconds} ثانية قبل المحاولة مجدداً.",
-                default => "Terlalu banyak pengiriman. Mohon tunggu {$seconds} detik sebelum mencoba kembali.",
-            };
-
-            return;
+        $digits = preg_replace('/\D+/', '', (string) $phone);
+        if ($digits === '') {
+            return '';
+        }
+        if (str_starts_with($digits, '0')) {
+            return '62' . substr($digits, 1);
         }
 
-        $validated = $this->validate([
-            'leadName' => ['required', 'string', 'max:140'],
-            'leadEmail' => ['nullable', 'email', 'max:150'],
-            'leadPhone' => ['required', 'string', 'max:30'],
-            'leadPackageId' => ['nullable', 'string', Rule::exists('packages', 'id')->where(fn ($q) => $q->where('status', 'published')->whereNull('deleted_at'))],
-            'leadMonth' => ['nullable', 'string', 'max:30'],
-            'leadPax' => ['required', 'integer', 'min:1', 'max:100'],
-            'leadRoom' => ['nullable', Rule::in(['quad', 'triple', 'double'])],
-            'leadNotes' => ['nullable', 'string', 'max:1000'],
-        ], [
-            'leadName.required' => app()->getLocale() === 'en' ? 'Full name is required.' : (app()->getLocale() === 'ar' ? 'الاسم الكامل مطلوب.' : 'Nama lengkap wajib diisi.'),
-            'leadPhone.required' => app()->getLocale() === 'en' ? 'Phone / WhatsApp number is required.' : (app()->getLocale() === 'ar' ? 'رقم الهاتف / واتساب مطلوب.' : 'Nomor WhatsApp / telepon wajib diisi.'),
-            'leadEmail.email' => app()->getLocale() === 'en' ? 'Please enter a valid email address.' : (app()->getLocale() === 'ar' ? 'يُرجى إدخال بريد إلكتروني صحيح.' : 'Format email belum valid.'),
-        ]);
-
-        RateLimiter::hit($throttleKey, 60);
-
-        $referenceCode = 'RHL-LD-' . now()->format('ym') . '-' . strtoupper(Str::random(5));
-        while (Lead::where('reference_code', $referenceCode)->exists()) {
-            $referenceCode = 'RHL-LD-' . now()->format('ym') . '-' . strtoupper(Str::random(5));
-        }
-
-        Lead::create([
-            'reference_code' => $referenceCode,
-            'full_name' => trim($validated['leadName']),
-            'email' => filled($validated['leadEmail']) ? trim($validated['leadEmail']) : null,
-            'phone' => trim($validated['leadPhone']),
-            'preferred_locale' => app()->getLocale(),
-            'package_id' => filled($validated['leadPackageId']) ? (int) $validated['leadPackageId'] : null,
-            'preferred_month' => filled($validated['leadMonth']) ? trim($validated['leadMonth']) : null,
-            'pax_count' => (int) $validated['leadPax'],
-            'room_preference' => $validated['leadRoom'] ?: null,
-            'notes' => filled($validated['leadNotes']) ? trim($validated['leadNotes']) : null,
-            'source' => 'landing_page',
-            'status' => 'new',
-        ]);
-
-        $this->leadSuccessRef = $referenceCode;
-        $this->reset(['leadName', 'leadEmail', 'leadPhone', 'leadMonth', 'leadNotes']);
-        $this->leadPax = 2;
-        $this->leadRoom = 'quad';
+        return $digits;
     }
 
     private function resolveMedia(?string $path, ?string $fallback = null): ?string
@@ -150,25 +87,12 @@ new class extends Component
                     ['num' => '03', 'title' => 'Seat Lock & Payment', 'body' => 'Confirm your departure schedule with transparent invoices and verified payment milestones.'],
                     ['num' => '04', 'title' => 'Private Portal & Departure', 'body' => 'Receive your invite-only portal access for encrypted document uploads, manasik, and updates.'],
                 ],
-                'form_name' => 'Full Name',
-                'form_name_ph' => 'e.g. Ahmad Fauzi',
-                'form_phone' => 'WhatsApp / Phone',
-                'form_phone_ph' => '+62 812-xxxx-xxxx',
-                'form_email' => 'Email (Optional)',
-                'form_email_ph' => 'name@example.com',
-                'form_package' => 'Preferred Program',
-                'form_package_any' => 'Not sure yet — recommend one',
-                'form_month' => 'Target Departure Month',
-                'form_month_ph' => 'e.g. Ramadan / April 2027',
-                'form_pax' => 'Number of Pilgrims',
-                'form_room' => 'Room Preference',
-                'form_notes' => 'Notes or Special Needs',
-                'form_notes_ph' => 'Senior assistance, wheelchair, private vehicle, etc.',
-                'form_submit' => 'Send Request',
-                'form_sending' => 'Sending...',
-                'form_privacy' => 'No account required. We never request NIK or passport numbers during initial consultation.',
-                'form_success_title' => 'Request received calmly.',
-                'form_success_body' => 'Your reference code is below. Our concierge team will review your plans shortly.',
+                'consult_card_eyebrow' => 'Quick Start',
+                'consult_card_title' => 'Choose your program first, then book directly on its detail page.',
+                'consult_card_body' => 'Review hotel details, pricing tiers, and available departure dates on each package page and submit your booking form right there. Prefer a custom family or group plan? Reach our concierge team directly.',
+                'consult_wa_btn' => 'Chat Concierge on WhatsApp',
+                'consult_email_btn' => 'Send an Email',
+                'consult_card_note' => 'No account required upfront. The booking form is available directly on every package detail page.',
                 'contact_direct' => 'Direct Contact',
                 'hero_preview_tag' => 'Haramain Concierge',
                 'hero_stat_programs' => 'Active Programs',
@@ -222,25 +146,12 @@ new class extends Component
                     ['num' => '03', 'title' => 'تأكيد المقعد والدفع', 'body' => 'اعتمد جدول السفر بفواتير شفافة ومراحل سداد موثقة.'],
                     ['num' => '04', 'title' => 'البوابة الخاصة والمغادرة', 'body' => 'استلم رابط دعوتك الخاصة لرفع المستندات بأمان ومتابعة التحديثات.'],
                 ],
-                'form_name' => 'الاسم الكامل',
-                'form_name_ph' => 'مثال: أحمد فوزي',
-                'form_phone' => 'رقم الهاتف / واتساب',
-                'form_phone_ph' => '+62 812-xxxx-xxxx',
-                'form_email' => 'البريد الإلكتروني (اختياري)',
-                'form_email_ph' => 'name@example.com',
-                'form_package' => 'البرنامج المفضل',
-                'form_package_any' => 'لست متأكداً بعد — أرشدوني',
-                'form_month' => 'الشهر المستهدف للسفر',
-                'form_month_ph' => 'مثال: رمضان / أبريل 2027',
-                'form_pax' => 'عدد المعتمرين',
-                'form_room' => 'نوع الغرفة المفضل',
-                'form_notes' => 'ملاحظات أو احتياجات خاصة',
-                'form_notes_ph' => 'مرافقة كبار السن، كرسي متحرك، مركبة خاصة...',
-                'form_submit' => 'إرسال الطلب',
-                'form_sending' => 'جارٍ الإرسال...',
-                'form_privacy' => 'لا يُشترط وجود حساب. لا نطلب رقم الهوية أو جواز السفر في مرحلة الاستشارة الأولية.',
-                'form_success_title' => 'تم استلام طلبك بكل سرور.',
-                'form_success_body' => 'رمز المرجع الخاص بك أدناه، وسيتواصل معك فريقنا قريباً.',
+                'consult_card_eyebrow' => 'بداية سريعة',
+                'consult_card_title' => 'اختر برنامجك أولاً، ثم أكمل الحجز من صفحة التفاصيل.',
+                'consult_card_body' => 'اطّلع على تفاصيل الفنادق والفئات والمواعيد المتاحة في صفحة كل برنامج وقدّم نموذج الحجز مباشرة هناك. وللرحلات العائلية أو الخاصة، تواصل مع فريقنا مباشرة.',
+                'consult_wa_btn' => 'تواصل عبر واتساب',
+                'consult_email_btn' => 'إرسال بريد إلكتروني',
+                'consult_card_note' => 'لا يُشترط إنشاء حساب مسبق. نموذج الحجز متوفر مباشرة داخل صفحة كل برنامج.',
                 'contact_direct' => 'التواصل المباشر',
                 'hero_preview_tag' => 'كونسيرج الحرمين',
                 'hero_stat_programs' => 'برامج متاحة',
@@ -294,25 +205,12 @@ new class extends Component
                     ['num' => '03', 'title' => 'Kunci Kursi & Pembayaran', 'body' => 'Konfirmasi jadwal keberangkatan dengan invoice jelas dan pencatatan pembayaran yang terverifikasi.'],
                     ['num' => '04', 'title' => 'Portal Privat & Keberangkatan', 'body' => 'Terima tautan undangan khusus untuk mengunggah dokumen sensitif secara aman, memantau jadwal, dan persiapan manasik.'],
                 ],
-                'form_name' => 'Nama Lengkap',
-                'form_name_ph' => 'Mis. Ahmad Fauzi',
-                'form_phone' => 'Nomor WhatsApp / Telepon',
-                'form_phone_ph' => '+62 812-xxxx-xxxx',
-                'form_email' => 'Email (Opsional)',
-                'form_email_ph' => 'nama@contoh.com',
-                'form_package' => 'Program Pilihan',
-                'form_package_any' => 'Belum menentukan — rekomendasikan',
-                'form_month' => 'Rencana Bulan Berangkat',
-                'form_month_ph' => 'Mis. Ramadan / April 2027',
-                'form_pax' => 'Jumlah Jamaah',
-                'form_room' => 'Preferensi Kamar',
-                'form_notes' => 'Catatan atau Kebutuhan Khusus',
-                'form_notes_ph' => 'Pendampingan lansia, kursi roda, kendaraan privat, dll.',
-                'form_submit' => 'Kirim Permintaan',
-                'form_sending' => 'Mengirim...',
-                'form_privacy' => 'Tanpa akun wajib. Kami tidak pernah meminta NIK atau nomor paspor pada tahap konsultasi awal.',
-                'form_success_title' => 'Permintaan Anda kami terima.',
-                'form_success_body' => 'Simpan kode referensi di bawah ini. Tim konsultan kami akan segera menindaklanjuti.',
+                'consult_card_eyebrow' => 'Mulai Lebih Praktis',
+                'consult_card_title' => 'Pilih program dulu, lalu isi form langsung di halaman detail.',
+                'consult_card_body' => 'Cek rincian hotel, harga kamar, dan jadwal berangkat di tiap halaman paket untuk langsung melakukan pemesanan. Butuh rencana khusus keluarga atau rombongan? Hubungi tim concierge kami secara langsung.',
+                'consult_wa_btn' => 'Chat WhatsApp Concierge',
+                'consult_email_btn' => 'Kirim Email',
+                'consult_card_note' => 'Tanpa akun wajib di awal. Form pemesanan tersedia langsung di setiap halaman detail paket.',
                 'contact_direct' => 'Kontak Langsung',
                 'hero_preview_tag' => 'Concierge Haramain',
                 'hero_stat_programs' => 'Program Aktif',
@@ -353,6 +251,18 @@ new class extends Component
 
         $brandWordmark = $getSetting('brand_wordmark', __('ui.brand_wordmark'));
         $brandTagline = $getSetting('brand_tagline', __('ui.brand_sub'));
+        $contactPhone = $getSetting('contact_phone', '+62 800-0000-0000');
+        $contactEmail = $getSetting('contact_email', 'concierge@rihlah-travel.example');
+        $contactOffice = $getSetting('contact_office', 'Indonesia · ID / EN / AR');
+        $waPhone = $this->normalizeWaPhone($contactPhone);
+        $waMessage = match ($locale) {
+            'en' => "Assalamu'alaikum, I would like to inquire about planning an Umrah journey with {$brandWordmark}.",
+            'ar' => "السلام عليكم، أرغب في الاستفسار عن التخطيط لرحلة العمرة مع {$brandWordmark}.",
+            default => "Assalamu'alaikum, saya ingin berkonsultasi mengenai rencana perjalanan umrah bersama {$brandWordmark}.",
+        };
+        $contactWaUrl = $waPhone !== ''
+            ? 'https://wa.me/' . $waPhone . '?text=' . rawurlencode($waMessage)
+            : null;
 
         return $this->view([
             'locale' => $locale,
@@ -361,9 +271,10 @@ new class extends Component
             'packages' => $packages,
             'destinations' => $destinations,
             'destinationCategories' => $destinationCategories,
-            'contactPhone' => $getSetting('contact_phone', '+62 800-0000-0000'),
-            'contactEmail' => $getSetting('contact_email', 'concierge@rihlah-travel.example'),
-            'contactOffice' => $getSetting('contact_office', 'Indonesia · ID / EN / AR'),
+            'contactPhone' => $contactPhone,
+            'contactEmail' => $contactEmail,
+            'contactOffice' => $contactOffice,
+            'contactWaUrl' => $contactWaUrl,
             'heroThumbFallback' => $this->resolveMedia(null, 'images/thumb-makkah.jpg'),
         ])->layout('layouts.app')->title($brandWordmark . ' — ' . $brandTagline);
     }
@@ -947,7 +858,7 @@ new class extends Component
                 </section>
                 @break
 
-            {{-- 6. CONSULTATION SECTION (LIVE -> LEADS TABLE) --}}
+            {{-- 6. CONSULTATION SECTION (CTA & DIRECT CONTACT) --}}
             @case('consultation')
                 <section id="konsultasi" wire:key="section-{{ $section->id }}" class="scroll-mt-24 border-t border-hairline py-20 sm:py-24">
                     <div class="mx-auto max-w-[1320px] px-5 sm:px-8">
@@ -967,135 +878,68 @@ new class extends Component
                                     <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-soft rtl:tracking-normal">
                                         {{ $t['contact_direct'] }}
                                     </p>
-                                    <p dir="ltr" class="w-fit font-mono text-xs text-ink">{{ $contactPhone }}</p>
-                                    <p dir="ltr" class="w-fit text-xs text-ink">{{ $contactEmail }}</p>
+                                    <a
+                                        href="tel:{{ preg_replace('/[^\d+]+/', '', $contactPhone) }}"
+                                        dir="ltr"
+                                        class="block w-fit font-mono text-xs text-ink underline-offset-2 hover:text-warm hover:underline"
+                                    >
+                                        {{ $contactPhone }}
+                                    </a>
+                                    <a
+                                        href="mailto:{{ $contactEmail }}"
+                                        dir="ltr"
+                                        class="block w-fit text-xs text-ink underline-offset-2 hover:text-warm hover:underline"
+                                    >
+                                        {{ $contactEmail }}
+                                    </a>
                                     <p class="text-xs">{{ $contactOffice }}</p>
                                 </div>
                             </div>
 
                             <div class="lg:col-span-7">
-                                <x-ui.card class="p-6 sm:p-8">
-                                    @if ($leadSuccessRef)
-                                        <div class="mb-6 rounded-xl border border-warm/40 bg-canvas p-5 text-start">
-                                            <p class="font-display text-2xl text-ink rtl:font-sans rtl:text-lg rtl:font-semibold">
-                                                {{ $t['form_success_title'] }}
-                                            </p>
-                                            <p class="mt-1 text-sm text-ink-muted">{{ $t['form_success_body'] }}</p>
-                                            <p class="mt-3 inline-block rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 font-mono text-xs font-medium text-ink" dir="ltr">
-                                                {{ $leadSuccessRef }}
-                                            </p>
-                                        </div>
-                                    @endif
+                                <x-ui.card class="space-y-6 p-6 text-start sm:p-8">
+                                    <div class="space-y-2.5">
+                                        <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-warm rtl:tracking-normal">
+                                            {{ $t['consult_card_eyebrow'] }}
+                                        </p>
+                                        <h3 class="font-display text-3xl leading-snug font-normal tracking-[-0.02em] text-ink rtl:font-sans rtl:text-2xl rtl:font-semibold">
+                                            {{ $t['consult_card_title'] }}
+                                        </h3>
+                                        <p class="max-w-xl text-sm leading-relaxed text-ink-muted">
+                                            {{ $t['consult_card_body'] }}
+                                        </p>
+                                    </div>
 
-                                    @if ($leadError)
-                                        <div class="mb-5 rounded-lg border border-red-700/30 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-400">
-                                            {{ $leadError }}
-                                        </div>
-                                    @endif
+                                    <div class="flex flex-wrap items-center gap-3">
+                                        <x-ui.button href="#paket" size="lg">
+                                            {{ $t['explore_packages'] }}
+                                        </x-ui.button>
 
-                                    <form wire:submit="submitLead" class="grid gap-4 text-start sm:grid-cols-2">
-                                        <div>
-                                            <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['form_name'] }} *</label>
-                                            <input
-                                                type="text"
-                                                wire:model="leadName"
-                                                placeholder="{{ $t['form_name_ph'] }}"
-                                                class="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"
+                                        @if ($contactWaUrl)
+                                            <a
+                                                href="{{ $contactWaUrl }}"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="inline-flex items-center justify-center gap-2 rounded-lg border border-hairline-strong bg-canvas px-6 py-3 text-sm font-medium text-ink transition-colors hover:bg-surface-alt"
                                             >
-                                            @error('leadName') <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
-                                        </div>
-
-                                        <div>
-                                            <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['form_phone'] }} *</label>
-                                            <input
-                                                type="text"
-                                                dir="ltr"
-                                                wire:model="leadPhone"
-                                                placeholder="{{ $t['form_phone_ph'] }}"
-                                                class="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 font-mono text-sm text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"
+                                                <span>{{ $t['consult_wa_btn'] }}</span>
+                                                <svg class="size-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M14 5h5v5m0-5L10 14"/>
+                                                </svg>
+                                            </a>
+                                        @elseif ($contactEmail)
+                                            <a
+                                                href="mailto:{{ $contactEmail }}"
+                                                class="inline-flex items-center justify-center gap-2 rounded-lg border border-hairline-strong bg-canvas px-6 py-3 text-sm font-medium text-ink transition-colors hover:bg-surface-alt"
                                             >
-                                            @error('leadPhone') <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
-                                        </div>
+                                                <span>{{ $t['consult_email_btn'] }}</span>
+                                            </a>
+                                        @endif
+                                    </div>
 
-                                        <div>
-                                            <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['form_email'] }}</label>
-                                            <input
-                                                type="email"
-                                                dir="ltr"
-                                                wire:model="leadEmail"
-                                                placeholder="{{ $t['form_email_ph'] }}"
-                                                class="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"
-                                            >
-                                            @error('leadEmail') <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
-                                        </div>
-
-                                        <div>
-                                            <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['form_package'] }}</label>
-                                            <select
-                                                wire:model="leadPackageId"
-                                                class="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
-                                            >
-                                                <option value="">{{ $t['form_package_any'] }}</option>
-                                                @foreach ($packages as $pkgOpt)
-                                                    <option value="{{ $pkgOpt->id }}">
-                                                        {{ $pkgOpt->translation($locale)?->name ?? $pkgOpt->slug }} ({{ $pkgOpt->duration_days }} {{ $t['days'] }})
-                                                    </option>
-                                                @endforeach
-                                            </select>
-                                        </div>
-
-                                        <div>
-                                            <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['form_month'] }}</label>
-                                            <input
-                                                type="text"
-                                                wire:model="leadMonth"
-                                                placeholder="{{ $t['form_month_ph'] }}"
-                                                class="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"
-                                            >
-                                        </div>
-
-                                        <div class="grid grid-cols-2 gap-3">
-                                            <div>
-                                                <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['form_pax'] }}</label>
-                                                <input
-                                                    type="number"
-                                                    min="1"
-                                                    max="100"
-                                                    wire:model="leadPax"
-                                                    class="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 font-mono text-sm text-ink focus:border-primary focus:outline-none"
-                                                >
-                                            </div>
-                                            <div>
-                                                <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['form_room'] }}</label>
-                                                <select
-                                                    wire:model="leadRoom"
-                                                    class="w-full rounded-lg border border-hairline-strong bg-canvas px-2.5 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
-                                                >
-                                                    <option value="quad">{{ $t['quad'] }}</option>
-                                                    <option value="triple">{{ $t['triple'] }}</option>
-                                                    <option value="double">{{ $t['double'] }}</option>
-                                                </select>
-                                            </div>
-                                        </div>
-
-                                        <div class="sm:col-span-2">
-                                            <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['form_notes'] }}</label>
-                                            <textarea
-                                                rows="3"
-                                                wire:model="leadNotes"
-                                                placeholder="{{ $t['form_notes_ph'] }}"
-                                                class="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"
-                                            ></textarea>
-                                        </div>
-
-                                        <div class="flex flex-col justify-between gap-4 pt-2 sm:col-span-2 sm:flex-row sm:items-center">
-                                            <p class="max-w-sm text-[11px] leading-relaxed text-ink-soft">{{ $t['form_privacy'] }}</p>
-                                            <x-ui.button type="submit" size="lg" wire:loading.attr="disabled" class="shrink-0">
-                                                <span wire:loading.remove wire:target="submitLead">{{ $ctaLabel ?: $t['form_submit'] }}</span>
-                                                <span wire:loading wire:target="submitLead">{{ $t['form_sending'] }}</span>
-                                            </x-ui.button>
-                                        </div>
-                                    </form>
+                                    <p class="border-t border-hairline pt-5 text-[11px] leading-relaxed text-ink-soft">
+                                        {{ $t['consult_card_note'] }}
+                                    </p>
                                 </x-ui.card>
                             </div>
                         </div>
