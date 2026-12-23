@@ -31,8 +31,12 @@
         $user = auth()->user()?->loadMissing('role');
         $currentRoute = request()->route()?->getName() ?? 'dashboard';
         $canCatalog = $user?->hasRole(['admin', 'content_manager']) ?? false;
+        $canBookings = $user?->hasRole(['admin', 'sales']) ?? false;
         $isAdmin = $user?->hasRole('admin') ?? false;
-        $localeSwitchRoute = in_array($currentRoute, ['dashboard', 'admin.packages', 'admin.homepage', 'admin.destinations'], true)
+        $pendingVerificationCount = $canBookings
+            ? \App\Models\Booking::where('status', 'pending_verification')->count()
+            : 0;
+        $localeSwitchRoute = in_array($currentRoute, ['dashboard', 'admin.packages', 'admin.homepage', 'admin.destinations', 'admin.bookings'], true)
             ? $currentRoute
             : 'dashboard';
     @endphp
@@ -125,6 +129,26 @@
             <div>
                 <p class="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Operasional</p>
                 <div class="space-y-0.5 text-ink-soft">
+                    @if ($canBookings)
+                        <a href="{{ route('admin.bookings', ['locale' => $locale]) }}"
+                            class="flex items-center justify-between gap-2 rounded-lg px-3 py-2 font-medium transition-colors {{ $currentRoute === 'admin.bookings' ? 'bg-primary text-primary-ink' : 'text-ink-muted hover:bg-surface-alt hover:text-ink' }}">
+                            <span class="flex min-w-0 items-center gap-3">
+                                <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="1.6">
+                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                        d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2" />
+                                </svg>
+                                <span class="truncate">Booking &amp; Pembayaran</span>
+                            </span>
+                            @if ($pendingVerificationCount > 0)
+                                <span
+                                    class="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold {{ $currentRoute === 'admin.bookings' ? 'bg-white/20 text-primary-ink' : 'bg-warm/15 text-warm' }}">
+                                    {{ $pendingVerificationCount }}
+                                </span>
+                            @endif
+                        </a>
+                    @endif
+
                     <div class="flex items-center justify-between rounded-lg px-3 py-2">
                         <span class="flex items-center gap-3">
                             <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -145,19 +169,6 @@
                                     d="M8 10h8M8 14h5m-9 6l2.5-2.5H19a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14z" />
                             </svg>
                             <span>Leads Konsultasi</span>
-                        </span>
-                        <span
-                            class="rounded border border-hairline px-1.5 py-0.5 text-[9px] uppercase tracking-wider">M4</span>
-                    </div>
-
-                    <div class="flex items-center justify-between rounded-lg px-3 py-2">
-                        <span class="flex items-center gap-3">
-                            <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="1.6">
-                                <path stroke-linecap="round" stroke-linejoin="round"
-                                    d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2" />
-                            </svg>
-                            <span>Booking &amp; Pembayaran</span>
                         </span>
                         <span
                             class="rounded border border-hairline px-1.5 py-0.5 text-[9px] uppercase tracking-wider">M4</span>
@@ -204,7 +215,8 @@
                 <div class="min-w-0 text-start">
                     <p class="truncate text-xs font-medium text-ink">{{ $user?->name }}</p>
                     <p class="truncate font-mono text-[10px] uppercase tracking-wider text-warm">
-                        {{ $user?->role?->slug }}</p>
+                        {{ $user?->role?->slug }}
+                    </p>
                 </div>
                 <a href="{{ route('home', ['locale' => $locale]) }}" target="_blank" title="Lihat Website"
                     class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-hairline text-ink-muted transition-colors hover:border-hairline-strong hover:text-ink">

@@ -1,9 +1,11 @@
 <?php
 
+use App\Models\BookingDocument;
 use App\Services\AuditLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 
 Route::get('/', function () {
     return redirect()->route('home', ['locale' => config('app.locale', 'id')]);
@@ -41,6 +43,37 @@ Route::prefix('{locale}')
         Route::livewire('/dashboard', 'pages::dashboard')
             ->middleware(['auth', 'role:admin,sales,content_manager,reviewer'])
             ->name('dashboard');
+
+        Route::livewire('/dashboard/bookings', 'pages::admin-bookings')
+            ->middleware(['auth', 'role:admin,sales'])
+            ->name('admin.bookings');
+
+        Route::get('/dashboard/bookings/proof/{document}', function (string $locale, BookingDocument $document) {
+            abort_unless($document->document_type === 'payment_proof', 404);
+
+            $disk = Storage::disk($document->disk ?: 'local');
+            abort_unless($disk->exists($document->storage_path), 404);
+
+            $headers = [
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, max-age=0, must-revalidate',
+            ];
+
+            $inlineAllowed = in_array($document->mime_type, [
+                'image/jpeg',
+                'image/png',
+                'image/webp',
+                'application/pdf',
+            ], true);
+
+            if ($inlineAllowed && !request()->boolean('download')) {
+                return $disk->response($document->storage_path, $document->original_name, $headers);
+            }
+
+            return $disk->download($document->storage_path, $document->original_name, $headers);
+        })
+            ->middleware(['auth', 'role:admin,sales'])
+            ->name('admin.bookings.proof');
 
         Route::livewire('/dashboard/packages', 'pages::admin-packages')
             ->middleware(['auth', 'role:admin,content_manager'])
