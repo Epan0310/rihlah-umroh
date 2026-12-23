@@ -44,6 +44,10 @@ Route::prefix('{locale}')
             ->middleware(['auth', 'role:admin,content_manager'])
             ->name('admin.homepage');
 
+        Route::livewire('/dashboard/destinations', 'pages::admin-destinations')
+            ->middleware(['auth', 'role:admin,content_manager'])
+            ->name('admin.destinations');
+
         Route::livewire('/portal', 'pages::portal')
             ->middleware(['auth', 'role:jamaah'])
             ->name('portal');

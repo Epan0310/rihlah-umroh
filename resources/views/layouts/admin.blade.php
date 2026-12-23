@@ -32,7 +32,7 @@
         $currentRoute = request()->route()?->getName() ?? 'dashboard';
         $canCatalog = $user?->hasRole(['admin', 'content_manager']) ?? false;
         $isAdmin = $user?->hasRole('admin') ?? false;
-        $localeSwitchRoute = in_array($currentRoute, ['dashboard', 'admin.packages', 'admin.homepage'], true)
+        $localeSwitchRoute = in_array($currentRoute, ['dashboard', 'admin.packages', 'admin.homepage', 'admin.destinations'], true)
             ? $currentRoute
             : 'dashboard';
     @endphp
@@ -108,19 +108,16 @@
                             <span>Paket Umrah</span>
                         </a>
 
-                        <div class="flex items-center justify-between rounded-lg px-3 py-2 text-ink-soft">
-                            <span class="flex items-center gap-3">
-                                <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                    stroke-width="1.6">
-                                    <path stroke-linecap="round" stroke-linejoin="round"
-                                        d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z" />
-                                    <circle cx="12" cy="10" r="2.5" />
-                                </svg>
-                                <span>Destinasi &amp; Peta</span>
-                            </span>
-                            <span
-                                class="rounded border border-hairline px-1.5 py-0.5 text-[9px] uppercase tracking-wider">M2</span>
-                        </div>
+                        <a href="{{ route('admin.destinations', ['locale' => $locale]) }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2 font-medium transition-colors {{ $currentRoute === 'admin.destinations' ? 'bg-primary text-primary-ink' : 'text-ink-muted hover:bg-surface-alt hover:text-ink' }}">
+                            <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="1.6">
+                                <path stroke-linecap="round" stroke-linejoin="round"
+                                    d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z" />
+                                <circle cx="12" cy="10" r="2.5" />
+                            </svg>
+                            <span>Destinasi &amp; Peta</span>
+                        </a>
                     </div>
                 </div>
             @endif
