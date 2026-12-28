@@ -21,10 +21,14 @@ Route::prefix('{locale}')
             ->name('packages.show');
 
         Route::livewire('/pembayaran/{code}', 'pages::payment')
+            ->middleware('throttle:30,1')
             ->name('payment.show');
 
         Route::livewire('/login', 'pages::login')->name('login');
-        Route::livewire('/invite/{token}', 'pages::invite-accept')->name('invite.accept');
+
+        Route::livewire('/invite/{token}', 'pages::invite-accept')
+            ->middleware('throttle:20,1')
+            ->name('invite.accept');
 
         Route::post('/logout', function (Request $request, AuditLogService $audit) {
             $user = $request->user();
@@ -73,8 +77,36 @@ Route::prefix('{locale}')
 
             return $disk->download($document->storage_path, $document->original_name, $headers);
         })
+            ->whereNumber('document')
             ->middleware(['auth', 'role:admin,sales'])
             ->name('admin.bookings.proof');
+
+        Route::get('/dashboard/bookings/document/{document}', function (string $locale, BookingDocument $document) {
+            /** @var \Illuminate\Filesystem\FilesystemAdapter $disk */
+            $disk = Storage::disk($document->disk ?: 'local');
+            abort_unless($disk->exists($document->storage_path), 404);
+
+            $headers = [
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, max-age=0, must-revalidate',
+            ];
+
+            $inlineAllowed = in_array($document->mime_type, [
+                'image/jpeg',
+                'image/png',
+                'image/webp',
+                'application/pdf',
+            ], true);
+
+            if ($inlineAllowed && !request()->boolean('download')) {
+                return $disk->response($document->storage_path, $document->original_name, $headers);
+            }
+
+            return $disk->download($document->storage_path, $document->original_name, $headers);
+        })
+            ->whereNumber('document')
+            ->middleware(['auth', 'role:admin,sales'])
+            ->name('admin.bookings.document');
 
         Route::livewire('/dashboard/packages', 'pages::admin-packages')
             ->middleware(['auth', 'role:admin,content_manager'])
@@ -120,6 +152,7 @@ Route::prefix('{locale}')
 
             return $disk->download($document->storage_path, $document->original_name, $headers);
         })
+            ->whereNumber('document')
             ->middleware(['auth', 'role:jamaah'])
             ->name('portal.document');
     });

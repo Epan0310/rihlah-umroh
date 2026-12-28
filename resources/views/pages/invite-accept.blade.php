@@ -6,15 +6,25 @@ use App\Models\UserInvitation;
 use App\Services\AuditLogService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 new class extends Component {
+    #[Locked]
     public string $tokenHash = '';
+
+    #[Locked]
     public bool $isValid = false;
+
+    #[Locked]
     public string $inviteEmail = '';
+
+    #[Locked]
     public string $inviteRoleName = '';
+
     public string $name = '';
     public string $password = '';
     public string $password_confirmation = '';
@@ -31,7 +41,7 @@ new class extends Component {
             ->where('token_hash', $this->tokenHash)
             ->first();
 
-        if (!$invitation || !$invitation->isValid()) {
+        if (!$invitation || !$invitation->isValid() || !$invitation->role || !$invitation->role->is_active) {
             return;
         }
 
@@ -43,10 +53,20 @@ new class extends Component {
 
     public function accept(AuditLogService $audit): void
     {
+        $throttleKey = 'invite-accept:' . request()->ip() . ':' . substr($this->tokenHash, 0, 12);
+        if (RateLimiter::tooManyAttempts($throttleKey, 8)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            $this->addError('name', "Terlalu banyak percobaan. Coba lagi dalam {$seconds} detik.");
+
+            return;
+        }
+
         $this->validate([
             'name' => ['required', 'string', 'max:120'],
             'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
         ]);
+
+        RateLimiter::hit($throttleKey, 60);
 
         $createdUser = DB::transaction(function () use ($audit) {
             $invitation = UserInvitation::with('role')
@@ -54,14 +74,14 @@ new class extends Component {
                 ->lockForUpdate()
                 ->first();
 
-            if (!$invitation || !$invitation->isValid()) {
+            if (!$invitation || !$invitation->isValid() || !$invitation->role || !$invitation->role->is_active) {
                 $this->isValid = false;
 
                 return null;
             }
 
-            $email = Str::lower($invitation->email);
-            if (User::where('email', $email)->exists()) {
+            $email = Str::lower(trim($invitation->email));
+            if (User::whereRaw('LOWER(email) = ?', [$email])->exists()) {
                 $this->addError('name', __('auth.invite_email_taken'));
 
                 return null;
@@ -81,10 +101,11 @@ new class extends Component {
 
             $invitation->forceFill(['accepted_at' => now()])->save();
 
-            // Hubungkan otomatis booking tanpa pemilik yang email lead-nya cocok
+            // Hanya hubungkan booking aktif yang sudah terverifikasi pembayarannya
             $linkedBookingIds = [];
-            if ($invitation->role?->slug === 'jamaah') {
+            if ($invitation->role->slug === 'jamaah') {
                 $linkedBookingIds = Booking::whereNull('user_id')
+                    ->whereIn('status', ['partially_paid', 'paid', 'confirmed'])
                     ->whereHas('lead', fn($q) => $q->whereRaw('LOWER(email) = ?', [$email]))
                     ->pluck('id')
                     ->all();
@@ -113,6 +134,7 @@ new class extends Component {
             return;
         }
 
+        RateLimiter::clear($throttleKey);
         Auth::login($createdUser);
         request()->session()->regenerate();
 

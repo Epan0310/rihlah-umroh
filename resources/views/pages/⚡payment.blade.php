@@ -8,14 +8,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
-new class extends Component
-{
+new class extends Component {
     use WithFileUploads;
 
+    #[Locked]
     public string $bookingCode = '';
+
     public string $scheme = 'dp'; // dp | settlement
 
     // Form konfirmasi transfer manual
@@ -97,63 +99,132 @@ new class extends Component
     private function canViewFullContact(Booking $booking): bool
     {
         $user = auth()->user();
-        if (! $user) {
+        if (!$user) {
             return false;
         }
 
         return $user->id === $booking->user_id || $user->hasRole(['admin', 'sales']);
     }
 
-    private function maskPhone(?string $phone): string
+    private function maskName(?string $name): string
     {
-        if (! $phone) {
+        if (!$name) {
             return '—';
         }
+
+        $words = preg_split('/\s+/', trim($name)) ?: [];
+        $masked = [];
+
+        foreach ($words as $word) {
+            $len = mb_strlen($word, 'UTF-8');
+            if ($len <= 1) {
+                $masked[] = '*';
+            } elseif ($len === 2) {
+                $masked[] = mb_substr($word, 0, 1, 'UTF-8') . '*';
+            } else {
+                $keep = $len >= 5 ? 2 : 1;
+                $masked[] = mb_substr($word, 0, $keep, 'UTF-8') . str_repeat('*', min(4, $len - $keep));
+            }
+        }
+
+        return implode(' ', $masked);
+    }
+
+    private function maskPhone(?string $phone): string
+    {
+        if (!$phone) {
+            return '—';
+        }
+
         $clean = trim($phone);
-        $len = strlen($clean);
+        $len = mb_strlen($clean, 'UTF-8');
         if ($len <= 6) {
             return str_repeat('*', $len);
         }
 
-        return substr($clean, 0, 5) . str_repeat('*', max(3, $len - 8)) . substr($clean, -3);
+        return mb_substr($clean, 0, 5, 'UTF-8')
+            . str_repeat('*', max(3, $len - 8))
+            . mb_substr($clean, -3, null, 'UTF-8');
     }
 
     private function maskEmail(?string $email): string
     {
-        if (! $email || ! str_contains($email, '@')) {
+        if (!$email || !str_contains($email, '@')) {
             return '—';
         }
+
         [$local, $domain] = explode('@', $email, 2);
-        $prefix = substr($local, 0, min(2, strlen($local)));
+        $prefix = mb_substr($local, 0, min(2, mb_strlen($local, 'UTF-8')), 'UTF-8');
 
         return $prefix . '***@' . $domain;
     }
 
     private function parseGatewayRef(?string $ref): array
     {
-        if (! $ref) {
-            return ['bank' => '—', 'sender' => '—', 'date' => '—'];
+        if (!$ref) {
+            return ['doc_id' => null, 'bank' => '—', 'sender' => '—', 'date' => '—'];
         }
 
         $parts = explode('|', $ref);
         if (count($parts) >= 4 && str_starts_with($parts[0], 'DOC:')) {
+            $rawId = trim(substr($parts[0], 4));
+
             return [
+                'doc_id' => ctype_digit($rawId) ? (int) $rawId : null,
                 'bank' => trim($parts[1]) ?: '—',
                 'sender' => trim($parts[2]) ?: '—',
                 'date' => trim($parts[3]) ?: '—',
             ];
         }
 
-        return ['bank' => $ref, 'sender' => '—', 'date' => '—'];
+        return ['doc_id' => null, 'bank' => $ref, 'sender' => '—', 'date' => '—'];
+    }
+
+    private function findLinkedProof(Booking $booking, ?Invoice $invoice): ?BookingDocument
+    {
+        if (!$invoice) {
+            return null;
+        }
+
+        $meta = $this->parseGatewayRef($invoice->gateway_reference);
+        if ($meta['doc_id']) {
+            return $booking->documents
+                ->where('document_type', 'payment_proof')
+                ->firstWhere('id', $meta['doc_id']);
+        }
+
+        if ($invoice->status === 'pending') {
+            return $booking->documents
+                ->where('document_type', 'payment_proof')
+                ->where('status', 'pending')
+                ->sortByDesc('id')
+                ->first();
+        }
+
+        return null;
     }
 
     public function selectScheme(string $scheme): void
     {
         $this->flashError = null;
+        $locale = app()->getLocale();
 
-        if (! in_array($scheme, ['dp', 'settlement'], true)) {
+        if (!in_array($scheme, ['dp', 'settlement'], true)) {
             return;
         }
+
+        $throttleKey = 'payment-scheme:' . request()->ip() . ':' . $this->bookingCode;
+        if (RateLimiter::tooManyAttempts($throttleKey, 15)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            $this->flashError = match ($locale) {
+                'en' => "Too many changes. Please wait {$seconds} seconds.",
+                'ar' => "عدد كبير من التغييرات. يُرجى الانتظار {$seconds} ثانية.",
+                default => "Terlalu banyak perubahan skema. Mohon tunggu {$seconds} detik.",
+            };
+
+            return;
+        }
+        RateLimiter::hit($throttleKey, 60);
 
         $settings = $this->getSettingsMap();
         $dpPercent = $settings['dp_percentage'];
@@ -168,7 +239,7 @@ new class extends Component
                 return;
             }
 
-            if (in_array($booking->status, ['cancelled', 'expired'], true)) {
+            if (in_array($booking->status, ['cancelled', 'expired', 'pending_verification'], true)) {
                 return;
             }
 
@@ -233,13 +304,15 @@ new class extends Component
         }
 
         $validated = $this->validate([
-            'senderBank' => ['required', 'string', 'max:60'],
-            'senderName' => ['required', 'string', 'max:120'],
+            'senderBank' => ['required', 'string', 'max:40'],
+            'senderName' => ['required', 'string', 'max:65'],
             'transferDate' => ['required', 'date', 'before_or_equal:today'],
             'proofFile' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:4096'],
         ], [
             'senderBank.required' => $locale === 'en' ? 'Sender bank name is required.' : ($locale === 'ar' ? 'اسم البنك المُحوِّل مطلوب.' : 'Nama bank pengirim wajib diisi.'),
+            'senderBank.max' => $locale === 'en' ? 'Sender bank name max 40 characters.' : ($locale === 'ar' ? 'اسم البنك بحد أقصى 40 حرفاً.' : 'Nama bank pengirim maksimal 40 karakter.'),
             'senderName.required' => $locale === 'en' ? 'Account holder name is required.' : ($locale === 'ar' ? 'اسم صاحب الحساب مطلوب.' : 'Nama pemilik rekening pengirim wajib diisi.'),
+            'senderName.max' => $locale === 'en' ? 'Account holder name max 65 characters.' : ($locale === 'ar' ? 'اسم صاحب الحساب بحد أقصى 65 حرفاً.' : 'Nama pemilik rekening maksimal 65 karakter.'),
             'transferDate.required' => $locale === 'en' ? 'Transfer date is required.' : ($locale === 'ar' ? 'تاريخ التحويل مطلوب.' : 'Tanggal transfer wajib diisi.'),
             'transferDate.before_or_equal' => $locale === 'en' ? 'Transfer date cannot be in the future.' : ($locale === 'ar' ? 'لا يمكن أن يكون تاريخ التحويل في المستقبل.' : 'Tanggal transfer tidak boleh melebihi hari ini.'),
             'proofFile.required' => $locale === 'en' ? 'Please upload your transfer receipt.' : ($locale === 'ar' ? 'يُرجى إرفاق إيصال التحويل.' : 'Bukti transfer wajib diunggah.'),
@@ -272,8 +345,20 @@ new class extends Component
                     return;
                 }
 
-                if (in_array($booking->status, ['cancelled', 'expired'], true)
-                    || ($booking->paid_amount === 0 && $booking->expires_at && $booking->expires_at->isPast())) {
+                if ($booking->status === 'cancelled') {
+                    $txError = match ($locale) {
+                        'en' => 'This booking has been cancelled. Please create a new booking if needed.',
+                        'ar' => 'تم إلغاء هذا الحجز. يُرجى إنشاء حجز جديد عند الحاجة.',
+                        default => 'Booking ini telah dibatalkan. Silakan buat pemesanan baru bila diperlukan.',
+                    };
+
+                    return;
+                }
+
+                if (
+                    $booking->status === 'expired'
+                    || ($booking->paid_amount === 0 && $booking->expires_at && $booking->expires_at->isPast())
+                ) {
                     $txError = match ($locale) {
                         'en' => 'This payment window has expired. Please create a new booking.',
                         'ar' => 'انتهت مهلة السداد لهذا الحجز. يُرجى إنشاء حجز جديد.',
@@ -302,24 +387,30 @@ new class extends Component
                 $realPath = $this->proofFile->getRealPath();
                 $checksum = $realPath && file_exists($realPath) ? hash_file('sha256', $realPath) : null;
 
-                // Direct assignment agar aman terhadap variasi $fillable pada model BookingDocument
-                $doc = new BookingDocument();
-                $doc->booking_id = $booking->id;
-                $doc->uploaded_by = auth()->id();
-                $doc->document_type = 'payment_proof';
-                $doc->original_name = Str::limit($this->proofFile->getClientOriginalName(), 250, '');
-                $doc->disk = 'local';
-                $doc->storage_path = $storedPath;
-                $doc->mime_type = Str::limit($this->proofFile->getMimeType() ?: 'application/octet-stream', 100, '');
-                $doc->file_size = (int) $this->proofFile->getSize();
-                $doc->checksum_sha256 = $checksum;
-                $doc->status = 'pending';
-                $doc->save();
+                $doc = BookingDocument::create([
+                    'booking_id' => $booking->id,
+                    'uploaded_by' => auth()->id(),
+                    'document_type' => 'payment_proof',
+                    'original_name' => Str::limit($this->proofFile->getClientOriginalName(), 250, ''),
+                    'disk' => 'local',
+                    'storage_path' => $storedPath,
+                    'mime_type' => Str::limit($this->proofFile->getMimeType() ?: 'application/octet-stream', 100, ''),
+                    'file_size' => (int) $this->proofFile->getSize(),
+                    'checksum_sha256' => $checksum,
+                    'status' => 'pending',
+                ]);
 
-                $cleanBank = trim(str_replace('|', ' ', $validated['senderBank']));
-                $cleanSender = trim(str_replace('|', ' ', $validated['senderName']));
+                // Pastikan DOC:{id}| dan |YYYY-MM-DD tidak pernah terpotong oleh VARCHAR(120)
+                $cleanBank = trim((string) preg_replace('/[\r\n\|]+/', ' ', $validated['senderBank']));
+                $cleanSender = trim((string) preg_replace('/[\r\n\|]+/', ' ', $validated['senderName']));
                 $cleanDate = trim($validated['transferDate']);
-                $gatewayRef = Str::limit("DOC:{$doc->id}|{$cleanBank}|{$cleanSender}|{$cleanDate}", 120, '');
+
+                $prefix = "DOC:{$doc->id}|";
+                $suffix = "|{$cleanDate}";
+                $safeBank = mb_substr($cleanBank, 0, 35, 'UTF-8');
+                $senderBudget = max(0, 120 - mb_strlen($prefix, 'UTF-8') - mb_strlen($safeBank, 'UTF-8') - 1 - mb_strlen($suffix, 'UTF-8'));
+                $safeSender = mb_substr($cleanSender, 0, $senderBudget, 'UTF-8');
+                $gatewayRef = $prefix . $safeBank . '|' . $safeSender . $suffix;
 
                 $unpaid = $booking->invoices()
                     ->where('status', 'unpaid')
@@ -402,17 +493,20 @@ new class extends Component
                 'contact' => 'Primary Contact',
                 'scheme_title' => 'Choose Payment Option',
                 'scheme_dp_title' => "Down Payment (DP {$dpPercent}%)",
-                'scheme_dp_desc' => "Lock your departure seats now; settle the remaining balance later.",
+                'scheme_dp_desc' => 'Lock your departure seats now; settle the remaining balance later.',
                 'scheme_full_title' => 'Full Settlement (100%)',
                 'scheme_full_desc' => 'Pay the entire balance once with no remaining installments.',
                 'scheme_remain_title' => 'Remaining Settlement',
                 'scheme_remain_desc' => 'Complete the remaining balance after your verified DP.',
+                'scheme_remain_heading' => 'Remaining Balance',
+                'scheme_dp_verified_note' => 'Your DP of :paid has been verified. Settle the remaining balance below to complete this booking.',
                 'transfer_title' => 'Official Transfer Account',
                 'transfer_amount' => 'Exact Transfer Amount',
                 'account_number' => 'Account Number',
                 'account_holder' => 'Account Holder',
                 'copy' => 'Copy',
                 'copied' => 'Copied',
+                'copy_failed' => 'Copy manually',
                 'upload_title' => 'Upload Payment Receipt',
                 'upload_subtitle' => 'Stored in private encrypted storage — visible only to our verification team.',
                 'sender_bank' => 'Sender Bank',
@@ -428,9 +522,17 @@ new class extends Component
                 'pending_eyebrow' => 'Under Verification',
                 'pending_title' => 'Receipt Received',
                 'pending_body' => 'Our finance team is reviewing your transfer receipt. Once approved, your seat status and payment history update automatically.',
+                'rejected_eyebrow' => 'Action Required',
+                'rejected_title' => 'Previous Receipt Rejected',
+                'rejected_body' => 'Please review the note below and re-upload a clear transfer receipt.',
+                'rejected_reason_label' => 'Verification Note',
+                'rejected_prev_inv' => 'Rejected Invoice',
                 'paid_eyebrow' => 'Payment Complete',
                 'paid_title' => 'Paid in Full',
                 'paid_body' => 'Thank you. Your booking is settled in full. Our concierge team will reach out with your private portal invite.',
+                'cancelled_eyebrow' => 'Booking Cancelled',
+                'cancelled_title' => 'This Booking Was Cancelled',
+                'cancelled_body' => 'Any held seats have been returned to availability. Return to the program page to make a new booking.',
                 'expired_eyebrow' => 'Window Closed',
                 'expired_title' => 'Payment Window Expired',
                 'expired_body' => 'No payment was uploaded before the deadline. Please return to the program page to create a fresh booking.',
@@ -446,13 +548,13 @@ new class extends Component
                 'status_pending' => 'Verifying',
                 'status_paid' => 'Paid',
                 'status_expired' => 'Expired',
-                'status_void' => 'Void',
+                'status_void' => 'Rejected / Void',
                 'status_refunded' => 'Refunded',
                 'booking_pending_payment' => 'Awaiting Payment',
                 'booking_pending_verification' => 'Pending Verification',
                 'booking_partially_paid' => 'DP Paid',
                 'booking_confirmed' => 'Confirmed',
-                'booking_paid' => 'Paid',
+                'booking_paid' => 'Paid in Full',
                 'booking_cancelled' => 'Cancelled',
                 'booking_expired' => 'Expired',
                 'need_help' => 'Need help confirming your transfer?',
@@ -488,12 +590,15 @@ new class extends Component
                 'scheme_full_desc' => 'ادفع كامل المبلغ مرة واحدة دون أقساط متبقية.',
                 'scheme_remain_title' => 'سداد المبلغ المتبقي',
                 'scheme_remain_desc' => 'أكمل باقي قيمة الحجز بعد اعتماد العربون.',
+                'scheme_remain_heading' => 'المبلغ المتبقي للسداد',
+                'scheme_dp_verified_note' => 'تم اعتماد العربون بقيمة :paid. أكمل المبلغ المتبقي أدناه لتأكيد السداد الكامل.',
                 'transfer_title' => 'الحساب البنكي الرسمي',
                 'transfer_amount' => 'المبلغ المطلوب تحويله',
                 'account_number' => 'رقم الحساب',
                 'account_holder' => 'اسم المستفيد',
                 'copy' => 'نسخ',
                 'copied' => 'تم النسخ',
+                'copy_failed' => 'انسخ يدوياً',
                 'upload_title' => 'رفع إيصال التحويل',
                 'upload_subtitle' => 'يُحفظ الملف في مساحة خاصة لا يراها إلا فريق التحقق المالي.',
                 'sender_bank' => 'البنك المُحوِّل',
@@ -509,9 +614,17 @@ new class extends Component
                 'pending_eyebrow' => 'قيد المراجعة',
                 'pending_title' => 'تم استلام الإيصال',
                 'pending_body' => 'يقوم فريقنا المالي بمراجعة إيصال التحويل حالياً وسيتم تحديث حالة الحجز فور الاعتماد.',
+                'rejected_eyebrow' => 'إجراء مطلوب',
+                'rejected_title' => 'تم رفض الإيصال السابق',
+                'rejected_body' => 'يُرجى مراجعة الملاحظة أدناه وإعادة رفع إيصال تحويل واضح.',
+                'rejected_reason_label' => 'ملاحظة المراجعة',
+                'rejected_prev_inv' => 'الفاتورة المرفوضة',
                 'paid_eyebrow' => 'مكتمل السداد',
                 'paid_title' => 'تم الدفع بالكامل',
                 'paid_body' => 'شكراً لك. تم تأكيد سداد الحجز بالكامل وسيتواصل معك فريقنا لدعوة البوابة الخاصة.',
+                'cancelled_eyebrow' => 'تم الإلغاء',
+                'cancelled_title' => 'تم إلغاء هذا الحجز',
+                'cancelled_body' => 'أُعيدت المقاعد المحجوزة إلى السعة المتاحة. يمكنك إنشاء حجز جديد من صفحة البرنامج.',
                 'expired_eyebrow' => 'انتهت المهلة',
                 'expired_title' => 'انتهت مهلة السداد',
                 'expired_body' => 'لم يُرفع أي إيصال قبل انتهاء المهلة. يُرجى العودة لصفحة البرنامج لإنشاء حجز جديد.',
@@ -527,13 +640,13 @@ new class extends Component
                 'status_pending' => 'قيد المراجعة',
                 'status_paid' => 'مدفوع',
                 'status_expired' => 'منتهي',
-                'status_void' => 'ملغى',
+                'status_void' => 'مرفوض / ملغى',
                 'status_refunded' => 'مسترد',
                 'booking_pending_payment' => 'بانتظار الدفع',
                 'booking_pending_verification' => 'قيد التحقق',
                 'booking_partially_paid' => 'مدفوع العربون',
                 'booking_confirmed' => 'مؤكد',
-                'booking_paid' => 'مدفوع',
+                'booking_paid' => 'مدفوع بالكامل',
                 'booking_cancelled' => 'ملغى',
                 'booking_expired' => 'منتهي',
                 'need_help' => 'هل تحتاج مساعدة في تأكيد التحويل؟',
@@ -569,12 +682,15 @@ new class extends Component
                 'scheme_full_desc' => 'Bayar seluruh biaya sekaligus tanpa sisa tagihan.',
                 'scheme_remain_title' => 'Pelunasan Sisa Tagihan',
                 'scheme_remain_desc' => 'Selesaikan kekurangan biaya setelah DP terverifikasi.',
+                'scheme_remain_heading' => 'Sisa Tagihan Pelunasan',
+                'scheme_dp_verified_note' => 'DP sebesar :paid sudah terverifikasi. Selesaikan sisa tagihan di bawah untuk melunasi seluruh biaya booking.',
                 'transfer_title' => 'Rekening Transfer Resmi',
                 'transfer_amount' => 'Nominal yang Harus Ditransfer',
                 'account_number' => 'Nomor Rekening',
                 'account_holder' => 'Atas Nama',
                 'copy' => 'Salin',
                 'copied' => 'Tersalin',
+                'copy_failed' => 'Salin manual',
                 'upload_title' => 'Konfirmasi & Upload Bukti Transfer',
                 'upload_subtitle' => 'File bukti disimpan di penyimpanan privat — hanya bisa dibuka tim verifikasi.',
                 'sender_bank' => 'Bank Pengirim',
@@ -590,9 +706,17 @@ new class extends Component
                 'pending_eyebrow' => 'Menunggu Verifikasi',
                 'pending_title' => 'Bukti Transfer Diterima',
                 'pending_body' => 'Tim kami sedang mengecek mutasi transfer Anda. Setelah disetujui, status booking dan sisa tagihan otomatis diperbarui.',
+                'rejected_eyebrow' => 'Perlu Unggah Ulang',
+                'rejected_title' => 'Bukti Transfer Sebelumnya Ditolak',
+                'rejected_body' => 'Periksa catatan dari tim verifikasi di bawah ini, lalu unggah ulang bukti transfer yang jelas dan sesuai nominal.',
+                'rejected_reason_label' => 'Alasan Penolakan',
+                'rejected_prev_inv' => 'Invoice Ditolak',
                 'paid_eyebrow' => 'Pembayaran Selesai',
                 'paid_title' => 'Pembayaran Lunas',
                 'paid_body' => 'Terima kasih. Seluruh tagihan sudah terverifikasi lunas. Tim concierge akan mengirimkan undangan Portal Jamaah untuk upload dokumen.',
+                'cancelled_eyebrow' => 'Booking Dibatalkan',
+                'cancelled_title' => 'Pemesanan Ini Telah Dibatalkan',
+                'cancelled_body' => 'Kuota kursi sementara telah dikembalikan. Silakan kembali ke halaman detail paket bila ingin membuat pemesanan baru.',
                 'expired_eyebrow' => 'Batas Waktu Berakhir',
                 'expired_title' => 'Waktu Pembayaran Habis',
                 'expired_body' => 'Belum ada bukti transfer sebelum batas waktu berakhir. Silakan ulangi pemesanan dari halaman detail paket.',
@@ -606,9 +730,9 @@ new class extends Component
                 'type_installment' => 'Cicilan',
                 'status_unpaid' => 'Belum Bayar',
                 'status_pending' => 'Diverifikasi',
-                'status_paid' => 'Lunas',
+                'status_paid' => 'Terbayar',
                 'status_expired' => 'Kedaluwarsa',
-                'status_void' => 'Dibatalkan',
+                'status_void' => 'Ditolak / Batal',
                 'status_refunded' => 'Refund',
                 'booking_pending_payment' => 'Menunggu Pembayaran',
                 'booking_pending_verification' => 'Menunggu Verifikasi',
@@ -646,21 +770,32 @@ new class extends Component
 
         $invoicesSorted = $booking->invoices->sortByDesc('id')->values();
         $pendingInvoice = $invoicesSorted->firstWhere('status', 'pending');
-        $latestProof = $booking->documents
-            ->where('document_type', 'payment_proof')
-            ->sortByDesc('id')
-            ->first();
+        $pendingProof = $pendingInvoice ? $this->findLinkedProof($booking, $pendingInvoice) : null;
+
+        $rejectedInvoice = null;
+        $rejectedProof = null;
+        if (!$pendingInvoice) {
+            $latestNonUnpaid = $invoicesSorted->first(fn($inv) => $inv->status !== 'unpaid');
+            if ($latestNonUnpaid && $latestNonUnpaid->status === 'void') {
+                $candidate = $this->findLinkedProof($booking, $latestNonUnpaid);
+                if ($candidate && $candidate->status === 'rejected') {
+                    $rejectedInvoice = $latestNonUnpaid;
+                    $rejectedProof = $candidate;
+                }
+            }
+        }
 
         $isPaid = $remainingAmount <= 0 || in_array($booking->status, ['paid'], true);
-        $isExpired = ! $isPaid && ! $pendingInvoice && (
-            in_array($booking->status, ['cancelled', 'expired'], true)
+        $isCancelled = !$isPaid && !$pendingInvoice && $booking->status === 'cancelled';
+        $isExpired = !$isPaid && !$pendingInvoice && !$isCancelled && (
+            $booking->status === 'expired'
             || ($booking->paid_amount === 0 && $booking->expires_at && $booking->expires_at->isPast())
         );
 
         $fullAccess = $this->canViewFullContact($booking);
         $contactName = $fullAccess
             ? ($booking->lead?->full_name ?? '—')
-            : ($booking->lead?->full_name ? Str::limit($booking->lead->full_name, 18) : '—');
+            : $this->maskName($booking->lead?->full_name);
         $contactPhone = $fullAccess
             ? ($booking->lead?->phone ?? '—')
             : $this->maskPhone($booking->lead?->phone);
@@ -685,8 +820,11 @@ new class extends Component
             'invoices' => $invoicesSorted,
             'pendingInvoice' => $pendingInvoice,
             'pendingMeta' => $pendingMeta,
-            'latestProof' => $latestProof,
+            'pendingProof' => $pendingProof,
+            'rejectedInvoice' => $rejectedInvoice,
+            'rejectedProof' => $rejectedProof,
             'isPaid' => $isPaid,
+            'isCancelled' => $isCancelled,
             'isExpired' => $isExpired,
             'contactName' => $contactName,
             'contactPhone' => $contactPhone,
@@ -796,11 +934,11 @@ new class extends Component
                                 <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['sender_bank'] }}</p>
                                 <p class="mt-1 text-ink">{{ $pendingMeta['bank'] ?? '—' }} · {{ $pendingMeta['sender'] ?? '—' }}</p>
                             </div>
-                            @if ($latestProof)
-                                <div class="sm:col-span-2 border-t border-hairline pt-3">
+                            @if ($pendingProof)
+                                <div class="border-t border-hairline pt-3 sm:col-span-2">
                                     <p class="text-[10px] uppercase tracking-wider text-ink-soft">{{ $t['proof_file_lbl'] }}</p>
                                     <p class="mt-1 truncate font-mono text-[11px] text-ink-muted" dir="ltr">
-                                        {{ $latestProof->original_name }} · {{ number_format($latestProof->file_size / 1024, 1) }} KB
+                                        {{ $pendingProof->original_name }} · {{ number_format($pendingProof->file_size / 1024, 1) }} KB
                                     </p>
                                 </div>
                             @endif
@@ -808,8 +946,26 @@ new class extends Component
 
                         <p class="text-xs text-ink-soft">{{ $t['need_help'] }} <span class="font-mono text-ink-muted" dir="ltr">{{ $contactPhoneOffice }}</span></p>
                     </x-ui.card>
+                @elseif ($isCancelled)
+                    {{-- STATE: DIBATALKAN --}}
+                    <x-ui.card class="space-y-4 p-6 sm:p-8">
+                        <p class="text-[11px] font-medium uppercase tracking-[0.2em] text-red-700 dark:text-red-400">{{ $t['cancelled_eyebrow'] }}</p>
+                        <h2 class="font-display text-3xl text-ink rtl:font-sans rtl:text-2xl rtl:font-semibold">{{ $t['cancelled_title'] }}</h2>
+                        <p class="text-sm leading-relaxed text-ink-muted">{{ $t['cancelled_body'] }}</p>
+                        <div class="pt-2">
+                            @if ($booking->package)
+                                <x-ui.button href="{{ route('packages.show', ['locale' => $locale, 'slug' => $booking->package->slug]) }}" size="sm">
+                                    {{ $t['back_package'] }}
+                                </x-ui.button>
+                            @else
+                                <x-ui.button href="{{ route('home', ['locale' => $locale]) }}#paket" size="sm">
+                                    {{ $t['back_home'] }}
+                                </x-ui.button>
+                            @endif
+                        </div>
+                    </x-ui.card>
                 @elseif ($isExpired)
-                    {{-- STATE: KEDALUWARSA / DIBATALKAN --}}
+                    {{-- STATE: KEDALUWARSA --}}
                     <x-ui.card class="space-y-4 p-6 sm:p-8">
                         <p class="text-[11px] font-medium uppercase tracking-[0.2em] text-red-700 dark:text-red-400">{{ $t['expired_eyebrow'] }}</p>
                         <h2 class="font-display text-3xl text-ink rtl:font-sans rtl:text-2xl rtl:font-semibold">{{ $t['expired_title'] }}</h2>
@@ -827,13 +983,44 @@ new class extends Component
                         </div>
                     </x-ui.card>
                 @else
-                    {{-- STATE: AKTIF — PILIH SKEMA & TRANSFER MANUAL --}}
+                    {{-- STATE: AKTIF — BANNER PENOLAKAN JIKA ADA --}}
+                    @if ($rejectedProof)
+                        <div class="space-y-2 rounded-2xl border border-red-700/35 bg-red-500/10 p-5 text-start">
+                            <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-red-700 dark:text-red-400">
+                                {{ $t['rejected_eyebrow'] }}
+                            </p>
+                            <h2 class="text-base font-semibold text-ink">{{ $t['rejected_title'] }}</h2>
+                            <p class="text-xs leading-relaxed text-ink-muted">{{ $t['rejected_body'] }}</p>
+                            <div class="mt-2 rounded-xl border border-red-700/25 bg-canvas/80 p-3.5 text-xs">
+                                <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-soft">
+                                    {{ $t['rejected_reason_label'] }}
+                                </p>
+                                <p class="mt-1 font-medium text-red-700 dark:text-red-400">
+                                    {{ $rejectedProof->rejection_reason }}
+                                </p>
+                                @if ($rejectedInvoice)
+                                    <p class="mt-2 font-mono text-[10px] text-ink-soft" dir="ltr">
+                                        {{ $t['rejected_prev_inv'] }}: {{ $rejectedInvoice->invoice_number }}
+                                    </p>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
+
                     {{-- 1. Skema DP / Pelunasan --}}
                     <x-ui.card class="space-y-4 p-6 sm:p-7">
-                        <h2 class="text-xs font-semibold uppercase tracking-[0.18em] text-ink">{{ $t['scheme_title'] }}</h2>
+                        @if ($allowDp)
+                            <div class="space-y-1">
+                                <h2 class="text-xs font-semibold uppercase tracking-[0.18em] text-ink">{{ $t['scheme_title'] }}</h2>
+                                <p class="text-xs text-ink-muted">
+                                    {{ $t['room_' . $booking->room_type] ?? ucfirst($booking->room_type) }} · {{ $t['pax'] }}:
+                                    <span class="font-mono text-ink" dir="ltr">{{ $booking->pax_count }} × Rp {{ number_format((int) $booking->unit_price, 0, ',', '.') }}</span>
+                                    <span class="text-ink-soft">=</span>
+                                    <span class="font-mono font-medium text-ink" dir="ltr">Rp {{ number_format((int) $booking->total_amount, 0, ',', '.') }}</span>
+                                </p>
+                            </div>
 
-                        <div class="grid gap-3 {{ $allowDp ? 'sm:grid-cols-2' : '' }}">
-                            @if ($allowDp)
+                            <div class="grid gap-3 sm:grid-cols-2">
                                 <button
                                     type="button"
                                     wire:click="selectScheme('dp')"
@@ -849,37 +1036,111 @@ new class extends Component
                                         Rp {{ number_format($dpAmount, 0, ',', '.') }}
                                     </p>
                                 </button>
-                            @endif
 
-                            <button
-                                type="button"
-                                wire:click="selectScheme('settlement')"
-                                class="flex flex-col justify-between rounded-xl border p-4 text-start transition-all {{ $effectiveScheme === 'settlement' ? 'border-primary bg-primary text-primary-ink' : 'border-hairline bg-canvas text-ink hover:border-hairline-strong' }}"
-                            >
-                                <div>
-                                    <p class="text-xs font-semibold">{{ $allowDp ? $t['scheme_full_title'] : $t['scheme_remain_title'] }}</p>
-                                    <p class="mt-1 text-[11px] leading-relaxed {{ $effectiveScheme === 'settlement' ? 'text-primary-ink/75' : 'text-ink-muted' }}">
-                                        {{ $allowDp ? $t['scheme_full_desc'] : $t['scheme_remain_desc'] }}
+                                <button
+                                    type="button"
+                                    wire:click="selectScheme('settlement')"
+                                    class="flex flex-col justify-between rounded-xl border p-4 text-start transition-all {{ $effectiveScheme === 'settlement' ? 'border-primary bg-primary text-primary-ink' : 'border-hairline bg-canvas text-ink hover:border-hairline-strong' }}"
+                                >
+                                    <div>
+                                        <p class="text-xs font-semibold">{{ $t['scheme_full_title'] }}</p>
+                                        <p class="mt-1 text-[11px] leading-relaxed {{ $effectiveScheme === 'settlement' ? 'text-primary-ink/75' : 'text-ink-muted' }}">
+                                            {{ $t['scheme_full_desc'] }}
+                                        </p>
+                                    </div>
+                                    <p class="mt-4 font-mono text-lg font-medium" dir="ltr">
+                                        Rp {{ number_format($remainingAmount, 0, ',', '.') }}
                                     </p>
-                                </div>
-                                <p class="mt-4 font-mono text-lg font-medium" dir="ltr">
-                                    Rp {{ number_format($remainingAmount, 0, ',', '.') }}
+                                </button>
+                            </div>
+                        @else
+                            <div class="space-y-1">
+                                <h2 class="text-xs font-semibold uppercase tracking-[0.18em] text-ink">
+                                    {{ (int) $booking->paid_amount > 0 ? $t['scheme_remain_heading'] : $t['scheme_full_title'] }}
+                                </h2>
+                                <p class="text-xs leading-relaxed text-ink-muted">
+                                    @if ((int) $booking->paid_amount > 0)
+                                        {{ str_replace(':paid', 'Rp ' . number_format((int) $booking->paid_amount, 0, ',', '.'), $t['scheme_dp_verified_note']) }}
+                                    @else
+                                        {{ $t['scheme_full_desc'] }}
+                                    @endif
                                 </p>
-                            </button>
-                        </div>
+                            </div>
+
+                            <div class="space-y-2 rounded-xl border border-hairline bg-canvas p-4 text-xs sm:p-5">
+                                <div class="flex justify-between gap-3">
+                                    <span class="text-ink-soft">{{ $t['room'] }} &amp; {{ $t['pax'] }}</span>
+                                    <span class="text-end text-ink">
+                                        {{ $t['room_' . $booking->room_type] ?? ucfirst($booking->room_type) }} ·
+                                        <span class="font-mono" dir="ltr">{{ $booking->pax_count }} × Rp {{ number_format((int) $booking->unit_price, 0, ',', '.') }}</span>
+                                    </span>
+                                </div>
+                                <div class="flex justify-between gap-3">
+                                    <span class="text-ink-soft">{{ $t['total'] }}</span>
+                                    <span class="font-mono font-medium text-ink" dir="ltr">
+                                        Rp {{ number_format((int) $booking->total_amount, 0, ',', '.') }}
+                                    </span>
+                                </div>
+                                @if ((int) $booking->paid_amount > 0)
+                                    <div class="flex justify-between gap-3">
+                                        <span class="text-ink-soft">{{ $t['paid'] }}</span>
+                                        <span class="font-mono text-ink-muted" dir="ltr">
+                                            − Rp {{ number_format((int) $booking->paid_amount, 0, ',', '.') }}
+                                        </span>
+                                    </div>
+                                @endif
+                                <div class="flex items-baseline justify-between gap-3 border-t border-hairline pt-3">
+                                    <span class="font-semibold text-ink">{{ $t['remaining'] }}</span>
+                                    <span class="font-mono text-xl font-medium text-warm" dir="ltr">
+                                        Rp {{ number_format($remainingAmount, 0, ',', '.') }}
+                                    </span>
+                                </div>
+                            </div>
+                        @endif
                     </x-ui.card>
 
-                    {{-- 2. Rekening Transfer & Salin --}}
+                    {{-- 2. Rekening Transfer & Salin (aman di HTTP lokal) --}}
                     <x-ui.card
                         class="space-y-5 p-6 sm:p-7"
                         x-data="{
                             copiedKey: null,
-                            copyText(val, key) {
-                                if (navigator.clipboard && navigator.clipboard.writeText) {
-                                    navigator.clipboard.writeText(val);
+                            copyFailedKey: null,
+                            async copyText(val, key) {
+                                let ok = false;
+                                if (navigator.clipboard && window.isSecureContext) {
+                                    try {
+                                        await navigator.clipboard.writeText(val);
+                                        ok = true;
+                                    } catch (e) {
+                                        ok = false;
+                                    }
                                 }
-                                this.copiedKey = key;
-                                setTimeout(() => { if (this.copiedKey === key) this.copiedKey = null; }, 1800);
+                                if (!ok) {
+                                    try {
+                                        const ta = document.createElement('textarea');
+                                        ta.value = val;
+                                        ta.setAttribute('readonly', '');
+                                        ta.style.position = 'fixed';
+                                        ta.style.left = '-9999px';
+                                        ta.style.opacity = '0';
+                                        document.body.appendChild(ta);
+                                        ta.select();
+                                        ta.setSelectionRange(0, val.length);
+                                        ok = document.execCommand('copy');
+                                        document.body.removeChild(ta);
+                                    } catch (e) {
+                                        ok = false;
+                                    }
+                                }
+                                const self = this;
+                                if (ok) {
+                                    self.copiedKey = key;
+                                    self.copyFailedKey = null;
+                                    setTimeout(function () { if (self.copiedKey === key) self.copiedKey = null; }, 1800);
+                                } else {
+                                    self.copyFailedKey = key;
+                                    setTimeout(function () { if (self.copyFailedKey === key) self.copyFailedKey = null; }, 2200);
+                                }
                             }
                         }"
                     >
@@ -902,11 +1163,12 @@ new class extends Component
                                 </div>
                                 <button
                                     type="button"
-                                    @click="copyText('{{ $payableAmount }}', 'amount')"
+                                    @click="copyText(@js((string) $payableAmount), 'amount')"
                                     class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-alt"
                                 >
-                                    <span x-show="copiedKey !== 'amount'">{{ $t['copy'] }}</span>
+                                    <span x-show="copiedKey !== 'amount' && copyFailedKey !== 'amount'">{{ $t['copy'] }}</span>
                                     <span x-show="copiedKey === 'amount'" x-cloak class="text-warm">{{ $t['copied'] }}</span>
+                                    <span x-show="copyFailedKey === 'amount'" x-cloak class="text-red-700 dark:text-red-400">{{ $t['copy_failed'] }}</span>
                                 </button>
                             </div>
                         </div>
@@ -925,11 +1187,12 @@ new class extends Component
                                 </div>
                                 <button
                                     type="button"
-                                    @click="copyText('{{ preg_replace('/\s+/', '', $bankAccountNumber) }}', 'rek')"
+                                    @click="copyText(@js(preg_replace('/\s+/', '', $bankAccountNumber)), 'rek')"
                                     class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-alt"
                                 >
-                                    <span x-show="copiedKey !== 'rek'">{{ $t['copy'] }}</span>
+                                    <span x-show="copiedKey !== 'rek' && copyFailedKey !== 'rek'">{{ $t['copy'] }}</span>
                                     <span x-show="copiedKey === 'rek'" x-cloak class="text-warm">{{ $t['copied'] }}</span>
+                                    <span x-show="copyFailedKey === 'rek'" x-cloak class="text-red-700 dark:text-red-400">{{ $t['copy_failed'] }}</span>
                                 </button>
                             </div>
                             <div class="p-4">
@@ -953,6 +1216,7 @@ new class extends Component
                                 <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['sender_bank'] }} *</label>
                                 <input
                                     type="text"
+                                    maxlength="40"
                                     wire:model="senderBank"
                                     placeholder="{{ $t['sender_bank_ph'] }}"
                                     class="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"
@@ -975,6 +1239,7 @@ new class extends Component
                                 <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['sender_name'] }} *</label>
                                 <input
                                     type="text"
+                                    maxlength="65"
                                     wire:model="senderName"
                                     placeholder="{{ $t['sender_name_ph'] }}"
                                     class="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"
@@ -1034,6 +1299,9 @@ new class extends Component
                                 </thead>
                                 <tbody class="divide-y divide-hairline">
                                     @foreach ($invoices as $inv)
+                                        @php
+                                            $linkedProof = $inv->status === 'void' ? $this->findLinkedProof($booking, $inv) : null;
+                                        @endphp
                                         <tr wire:key="inv-{{ $inv->id }}">
                                             <td class="px-5 py-3.5 font-mono text-[11px] text-ink" dir="ltr">{{ $inv->invoice_number }}</td>
                                             <td class="px-5 py-3.5 text-ink-muted">{{ $t['type_' . $inv->type] ?? strtoupper($inv->type) }}</td>
@@ -1044,6 +1312,11 @@ new class extends Component
                                                 <x-ui.badge variant="{{ $inv->status === 'paid' ? 'ink' : ($inv->status === 'pending' ? 'warm' : 'muted') }}">
                                                     {{ $t['status_' . $inv->status] ?? ucfirst($inv->status) }}
                                                 </x-ui.badge>
+                                                @if ($linkedProof?->status === 'rejected' && $linkedProof->rejection_reason)
+                                                    <p class="mt-1 text-[10px] text-red-700 dark:text-red-400">
+                                                        {{ $t['rejected_reason_label'] }}: {{ $linkedProof->rejection_reason }}
+                                                    </p>
+                                                @endif
                                             </td>
                                         </tr>
                                     @endforeach
@@ -1108,12 +1381,12 @@ new class extends Component
                         <div class="flex justify-between gap-3">
                             <span class="text-ink-soft">{{ $t['paid'] }}</span>
                             <span class="font-mono text-ink-muted" dir="ltr">
-                                Rp {{ number_format((int) $booking->paid_amount, 0, ',', '.') }}
+                                {{ (int) $booking->paid_amount > 0 ? '− ' : '' }}Rp {{ number_format((int) $booking->paid_amount, 0, ',', '.') }}
                             </span>
                         </div>
                         <div class="flex items-baseline justify-between gap-3 border-t border-hairline pt-3">
                             <span class="font-medium text-ink">{{ $t['remaining'] }}</span>
-                            <span class="font-mono text-lg font-medium text-warm" dir="ltr">
+                            <span class="font-mono text-lg font-medium {{ $remainingAmount > 0 ? 'text-warm' : 'text-ink' }}" dir="ltr">
                                 Rp {{ number_format($remainingAmount, 0, ',', '.') }}
                             </span>
                         </div>
@@ -1128,7 +1401,7 @@ new class extends Component
                         @endif
                     </div>
 
-                    @if ($booking->paid_amount === 0 && $booking->expires_at && ! $isExpired && ! $pendingInvoice)
+                    @if ($booking->paid_amount === 0 && $booking->expires_at && !$isExpired && !$isCancelled && !$pendingInvoice)
                         <p class="rounded-lg border border-hairline bg-canvas px-3.5 py-2.5 text-[11px] leading-relaxed text-ink-soft">
                             {{ $t['seats_held'] }}
                         </p>

@@ -11,6 +11,7 @@ use App\Models\UserInvitation;
 use App\Services\AuditLogService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -20,6 +21,7 @@ new class extends Component {
     public string $search = '';
     public string $statusFilter = 'all';
 
+    #[Locked]
     public ?int $selectedBookingId = null;
 
     public bool $confirmApprove = false;
@@ -27,10 +29,16 @@ new class extends Component {
     public string $rejectReason = '';
     public bool $confirmCancel = false;
 
+    // Verifikasi Dokumen Keberangkatan
+    #[Locked]
+    public ?int $rejectDocId = null;
+    public string $rejectDocReason = '';
+
     // Undangan Portal Jamaah
     public string $inviteName = '';
     public string $inviteEmail = '';
     public ?string $generatedInviteUrl = null;
+    #[Locked]
     public ?int $generatedInviteBookingId = null;
     public string $generatedInviteMessage = '';
     public string $generatedInvitePhone = '';
@@ -51,7 +59,7 @@ new class extends Component {
 
     public function setStatusFilter(string $status): void
     {
-        $allowed = ['all', 'pending_verification', 'pending_payment', 'partially_paid', 'paid', 'cancelled'];
+        $allowed = ['all', 'pending_verification', 'pending_docs', 'pending_payment', 'partially_paid', 'paid', 'cancelled'];
         if (!in_array($status, $allowed, true)) {
             return;
         }
@@ -72,6 +80,9 @@ new class extends Component {
         $this->rejectReason = '';
         $this->confirmCancel = false;
 
+        $this->rejectDocId = null;
+        $this->rejectDocReason = '';
+
         $this->inviteName = $booking->lead?->full_name ?? '';
         $this->inviteEmail = $booking->lead?->email ?? '';
         $this->generatedInviteUrl = null;
@@ -91,6 +102,9 @@ new class extends Component {
         $this->showRejectForm = false;
         $this->rejectReason = '';
         $this->confirmCancel = false;
+
+        $this->rejectDocId = null;
+        $this->rejectDocReason = '';
 
         $this->inviteName = '';
         $this->inviteEmail = '';
@@ -166,18 +180,20 @@ new class extends Component {
 
         $meta = $this->parseGatewayRef($invoice->gateway_reference);
         if ($meta['doc_id']) {
-            $exact = $booking->documents
+            return $booking->documents
                 ->where('document_type', 'payment_proof')
                 ->firstWhere('id', $meta['doc_id']);
-            if ($exact) {
-                return $exact;
-            }
         }
 
-        return $booking->documents
-            ->where('document_type', 'payment_proof')
-            ->sortByDesc('id')
-            ->first();
+        if ($invoice->status === 'pending') {
+            return $booking->documents
+                ->where('document_type', 'payment_proof')
+                ->where('status', 'pending')
+                ->sortByDesc('id')
+                ->first();
+        }
+
+        return null;
     }
 
     public function approvePendingInvoice(AuditLogService $audit): void
@@ -198,6 +214,18 @@ new class extends Component {
                 ->where('id', $this->selectedBookingId)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if (in_array($booking->status, ['cancelled', 'expired'], true)) {
+                $txError = 'Booking berstatus dibatalkan atau kedaluwarsa tidak dapat disetujui pembayarannya.';
+
+                return;
+            }
+
+            if ($booking->status === 'paid' || (int) $booking->paid_amount >= (int) $booking->total_amount) {
+                $txError = 'Booking ini sudah berstatus lunas.';
+
+                return;
+            }
 
             $invoice = Invoice::where('booking_id', $booking->id)
                 ->where('status', 'pending')
@@ -220,7 +248,7 @@ new class extends Component {
                     ->lockForUpdate()
                     ->first();
             }
-            if (!$proof) {
+            if (!$proof && !$meta['doc_id']) {
                 $proof = BookingDocument::where('booking_id', $booking->id)
                     ->where('document_type', 'payment_proof')
                     ->where('status', 'pending')
@@ -336,6 +364,12 @@ new class extends Component {
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if (in_array($booking->status, ['cancelled', 'expired'], true)) {
+                $txError = 'Booking berstatus dibatalkan atau kedaluwarsa tidak dapat diproses penolakan bukti.';
+
+                return;
+            }
+
             $invoice = Invoice::where('booking_id', $booking->id)
                 ->where('status', 'pending')
                 ->latest('id')
@@ -357,7 +391,7 @@ new class extends Component {
                     ->lockForUpdate()
                     ->first();
             }
-            if (!$proof) {
+            if (!$proof && !$meta['doc_id']) {
                 $proof = BookingDocument::where('booking_id', $booking->id)
                     ->where('document_type', 'payment_proof')
                     ->where('status', 'pending')
@@ -402,11 +436,201 @@ new class extends Component {
                 auth()->user()
             );
 
-            $txSummary = "Bukti transfer untuk {$invoice->invoice_number} ditolak. Jamaah dapat mengunggah ulang bukti baru dari halaman pembayaran.";
+            $txSummary = "Bukti transfer untuk {$invoice->invoice_number} ditolak. Alasan akan tampil di halaman pembayaran jamaah agar bisa diunggah ulang.";
         });
 
         $this->showRejectForm = false;
         $this->rejectReason = '';
+
+        if ($txError) {
+            $this->flashError = $txError;
+
+            return;
+        }
+
+        $this->flashSuccess = $txSummary;
+    }
+
+    public function approveTravelDocument(int $documentId, AuditLogService $audit): void
+    {
+        $this->ensureAuthorized();
+        $this->flashSuccess = null;
+        $this->flashError = null;
+
+        if (!$this->selectedBookingId) {
+            return;
+        }
+
+        $txError = null;
+        $txSummary = null;
+
+        DB::transaction(function () use ($audit, $documentId, &$txError, &$txSummary) {
+            $booking = Booking::where('id', $this->selectedBookingId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $doc = BookingDocument::where('id', $documentId)
+                ->where('booking_id', $booking->id)
+                ->where('document_type', '!=', 'payment_proof')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$doc) {
+                $txError = 'Dokumen keberangkatan tidak ditemukan pada booking ini.';
+
+                return;
+            }
+
+            if ($doc->status === 'verified') {
+                $txError = 'Dokumen ini sudah berstatus terverifikasi.';
+
+                return;
+            }
+
+            $oldStatus = $doc->status;
+            $doc->update([
+                'status' => 'verified',
+                'rejection_reason' => null,
+                'verified_by' => auth()->id(),
+                'verified_at' => now(),
+            ]);
+
+            $audit->log(
+                'booking.document_verified',
+                $booking,
+                ['document_id' => $doc->id, 'status' => $oldStatus],
+                [
+                    'document_id' => $doc->id,
+                    'document_type' => $doc->document_type,
+                    'original_name' => $doc->original_name,
+                    'status' => 'verified',
+                ],
+                auth()->user()
+            );
+
+            $label = $this->documentTypeLabel($doc->document_type);
+            $txSummary = "Dokumen {$label} ({$doc->original_name}) berhasil diverifikasi.";
+        });
+
+        if ($this->rejectDocId === $documentId) {
+            $this->rejectDocId = null;
+            $this->rejectDocReason = '';
+            $this->resetValidation('rejectDocReason');
+        }
+
+        if ($txError) {
+            $this->flashError = $txError;
+
+            return;
+        }
+
+        $this->flashSuccess = $txSummary;
+    }
+
+    public function openRejectDocumentForm(int $documentId): void
+    {
+        $this->ensureAuthorized();
+
+        if (!$this->selectedBookingId) {
+            return;
+        }
+
+        $exists = BookingDocument::where('id', $documentId)
+            ->where('booking_id', $this->selectedBookingId)
+            ->where('document_type', '!=', 'payment_proof')
+            ->exists();
+
+        if (!$exists) {
+            return;
+        }
+
+        if ($this->rejectDocId === $documentId) {
+            $this->rejectDocId = null;
+            $this->rejectDocReason = '';
+        } else {
+            $this->rejectDocId = $documentId;
+            $this->rejectDocReason = '';
+        }
+
+        $this->resetValidation('rejectDocReason');
+    }
+
+    public function cancelRejectDocumentForm(): void
+    {
+        $this->rejectDocId = null;
+        $this->rejectDocReason = '';
+        $this->resetValidation('rejectDocReason');
+    }
+
+    public function rejectTravelDocument(AuditLogService $audit): void
+    {
+        $this->ensureAuthorized();
+        $this->flashSuccess = null;
+        $this->flashError = null;
+
+        if (!$this->selectedBookingId || !$this->rejectDocId) {
+            return;
+        }
+
+        $validated = $this->validate([
+            'rejectDocReason' => ['required', 'string', 'min:5', 'max:500'],
+        ], [
+            'rejectDocReason.required' => 'Alasan penolakan dokumen wajib diisi agar jamaah tahu apa yang harus diperbaiki.',
+            'rejectDocReason.min' => 'Tuliskan alasan minimal 5 karakter.',
+            'rejectDocReason.max' => 'Alasan maksimal 500 karakter.',
+        ]);
+
+        $reason = trim($validated['rejectDocReason']);
+        $docId = $this->rejectDocId;
+        $txError = null;
+        $txSummary = null;
+
+        DB::transaction(function () use ($audit, $docId, $reason, &$txError, &$txSummary) {
+            $booking = Booking::where('id', $this->selectedBookingId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $doc = BookingDocument::where('id', $docId)
+                ->where('booking_id', $booking->id)
+                ->where('document_type', '!=', 'payment_proof')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$doc) {
+                $txError = 'Dokumen keberangkatan tidak ditemukan pada booking ini.';
+
+                return;
+            }
+
+            $oldStatus = $doc->status;
+            $doc->update([
+                'status' => 'rejected',
+                'rejection_reason' => $reason,
+                'verified_by' => auth()->id(),
+                'verified_at' => now(),
+            ]);
+
+            $audit->log(
+                'booking.document_rejected',
+                $booking,
+                ['document_id' => $doc->id, 'status' => $oldStatus],
+                [
+                    'document_id' => $doc->id,
+                    'document_type' => $doc->document_type,
+                    'original_name' => $doc->original_name,
+                    'reason' => $reason,
+                    'status' => 'rejected',
+                ],
+                auth()->user()
+            );
+
+            $label = $this->documentTypeLabel($doc->document_type);
+            $txSummary = "Dokumen {$label} ditolak. Alasan akan ditampilkan di Portal Jamaah.";
+        });
+
+        $this->rejectDocId = null;
+        $this->rejectDocReason = '';
+        $this->resetValidation('rejectDocReason');
 
         if ($txError) {
             $this->flashError = $txError;
@@ -488,7 +712,7 @@ new class extends Component {
             }
 
             // Cabut undangan lama yang masih pending agar hanya 1 link terakhir yang aktif
-            UserInvitation::where('email', $email)
+            UserInvitation::whereRaw('LOWER(email) = ?', [$email])
                 ->where('role_id', $jamaahRole->id)
                 ->whereNull('accepted_at')
                 ->whereNull('revoked_at')
@@ -648,11 +872,24 @@ new class extends Component {
                 return;
             }
 
+            if (!$existingUser->is_active) {
+                $txError = 'Akun jamaah dengan email tersebut sedang nonaktif. Aktifkan akun terlebih dahulu sebelum menghubungkan booking.';
+
+                return;
+            }
+
             $booking->update(['user_id' => $existingUser->id]);
 
             if ($booking->lead && empty($booking->lead->email)) {
                 $booking->lead->update(['email' => $email]);
             }
+
+            // Cabut undangan pending jika sebelumnya sempat dibuat untuk email ini
+            UserInvitation::whereRaw('LOWER(email) = ?', [$email])
+                ->where('role_id', $existingUser->role_id)
+                ->whereNull('accepted_at')
+                ->whereNull('revoked_at')
+                ->update(['revoked_at' => now()]);
 
             $audit->log(
                 'booking.user_linked',
@@ -671,6 +908,9 @@ new class extends Component {
             return;
         }
 
+        $this->generatedInviteUrl = null;
+        $this->generatedInviteBookingId = null;
+        $this->generatedInviteMessage = '';
         $this->flashSuccess = $txSummary;
     }
 
@@ -698,8 +938,8 @@ new class extends Component {
                 return;
             }
 
-            if (in_array($booking->status, ['cancelled'], true)) {
-                $txError = 'Booking ini sudah dibatalkan sebelumnya.';
+            if (in_array($booking->status, ['cancelled', 'expired'], true)) {
+                $txError = 'Booking ini sudah dibatalkan atau kedaluwarsa sebelumnya.';
 
                 return;
             }
@@ -783,7 +1023,7 @@ new class extends Component {
         return match ($status) {
             'unpaid' => 'Belum Bayar',
             'pending' => 'Menunggu Verifikasi',
-            'paid' => 'Lunas',
+            'paid' => 'Terbayar',
             'expired' => 'Kedaluwarsa',
             'void' => 'Ditolak / Batal',
             'refunded' => 'Refund',
@@ -801,6 +1041,39 @@ new class extends Component {
         };
     }
 
+    private function documentTypeLabel(string $type): string
+    {
+        return match ($type) {
+            'ktp' => 'KTP',
+            'passport' => 'Paspor',
+            'kk' => 'Kartu Keluarga (KK)',
+            'vaccine_meningitis' => 'Buku Kuning / Vaksin Meningitis',
+            'photo' => 'Pas Foto',
+            'visa' => 'Visa',
+            'flight_ticket' => 'Tiket Pesawat',
+            'other' => 'Dokumen Lainnya',
+            default => strtoupper(str_replace('_', ' ', $type)),
+        };
+    }
+
+    private function documentStatusLabel(string $status): string
+    {
+        return match ($status) {
+            'verified' => 'Terverifikasi',
+            'rejected' => 'Ditolak',
+            default => 'Menunggu Cek',
+        };
+    }
+
+    private function documentStatusVariant(string $status): string
+    {
+        return match ($status) {
+            'verified' => 'ink',
+            'pending' => 'warm',
+            default => 'muted',
+        };
+    }
+
     public function render()
     {
         $this->ensureAuthorized();
@@ -811,6 +1084,9 @@ new class extends Component {
         $counts = [
             'all' => Booking::count(),
             'pending_verification' => Booking::where('status', 'pending_verification')->count(),
+            'pending_docs' => Booking::whereHas('documents', fn($q) => $q
+                ->where('document_type', '!=', 'payment_proof')
+                ->where('status', 'pending'))->count(),
             'pending_payment' => Booking::where('status', 'pending_payment')->count(),
             'partially_paid' => Booking::where('status', 'partially_paid')->count(),
             'paid' => Booking::where('status', 'paid')->count(),
@@ -820,10 +1096,19 @@ new class extends Component {
         $totalCollected = (int) Booking::sum('paid_amount');
 
         $bookingsQuery = Booking::with(['user', 'package.translations', 'departure', 'lead', 'invoices'])
+            ->withCount([
+                'documents as pending_travel_docs_count' => fn($q) => $q
+                    ->where('document_type', '!=', 'payment_proof')
+                    ->where('status', 'pending'),
+            ])
             ->latest('id');
 
         if ($this->statusFilter === 'cancelled') {
             $bookingsQuery->whereIn('status', ['cancelled', 'expired']);
+        } elseif ($this->statusFilter === 'pending_docs') {
+            $bookingsQuery->whereHas('documents', fn($q) => $q
+                ->where('document_type', '!=', 'payment_proof')
+                ->where('status', 'pending'));
         } elseif ($this->statusFilter !== 'all') {
             $bookingsQuery->where('status', $this->statusFilter);
         }
@@ -849,6 +1134,7 @@ new class extends Component {
         $pendingInvoice = null;
         $pendingMeta = null;
         $pendingProof = null;
+        $travelDocuments = collect();
         $latestInvitation = null;
         $existingUserForEmail = null;
 
@@ -859,7 +1145,8 @@ new class extends Component {
                 'departure',
                 'lead',
                 'invoices' => fn($q) => $q->latest('id'),
-                'documents' => fn($q) => $q->where('document_type', 'payment_proof')->latest('id'),
+                'documents' => fn($q) => $q->latest('id'),
+                'documents.verifier',
             ])->find($this->selectedBookingId);
 
             if ($selectedBooking) {
@@ -868,6 +1155,10 @@ new class extends Component {
                     $pendingMeta = $this->parseGatewayRef($pendingInvoice->gateway_reference);
                     $pendingProof = $this->findLinkedProof($selectedBooking, $pendingInvoice);
                 }
+
+                $travelDocuments = $selectedBooking->documents
+                    ->where('document_type', '!=', 'payment_proof')
+                    ->values();
 
                 $lookupEmail = Str::lower(trim($this->inviteEmail ?: ($selectedBooking->lead?->email ?? '')));
                 if ($lookupEmail !== '' && filter_var($lookupEmail, FILTER_VALIDATE_EMAIL)) {
@@ -878,7 +1169,7 @@ new class extends Component {
                     $jamaahRole = Role::where('slug', 'jamaah')->first();
                     if ($jamaahRole) {
                         $latestInvitation = UserInvitation::with('role')
-                            ->where('email', $lookupEmail)
+                            ->whereRaw('LOWER(email) = ?', [$lookupEmail])
                             ->where('role_id', $jamaahRole->id)
                             ->latest('id')
                             ->first();
@@ -896,6 +1187,7 @@ new class extends Component {
             'pendingInvoice' => $pendingInvoice,
             'pendingMeta' => $pendingMeta,
             'pendingProof' => $pendingProof,
+            'travelDocuments' => $travelDocuments,
             'latestInvitation' => $latestInvitation,
             'existingUserForEmail' => $existingUserForEmail,
         ])->layout('layouts.admin')->title('Booking & Verifikasi Pembayaran — ' . $brandWordmark);
@@ -912,17 +1204,15 @@ new class extends Component {
                 Booking &amp; Verifikasi Pembayaran
             </h1>
             <p class="text-sm text-ink-muted">
-                Periksa mutasi transfer manual dari penyimpanan privat, setujui DP/Pelunasan, lalu kirim undangan Portal Jamaah.
+                Periksa mutasi transfer manual dari penyimpanan privat, setujui DP/Pelunasan, verifikasi dokumen
+                keberangkatan, lalu kirim undangan Portal Jamaah.
             </p>
         </div>
 
         <div class="w-full sm:w-72">
-            <input
-                type="search"
-                wire:model.live.debounce.300ms="search"
+            <input type="search" wire:model.live.debounce.300ms="search"
                 placeholder="Cari kode booking, nama, HP, invoice..."
-                class="w-full rounded-lg border border-hairline-strong bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"
-            >
+                class="w-full rounded-lg border border-hairline-strong bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none">
         </div>
     </div>
 
@@ -947,7 +1237,9 @@ new class extends Component {
 
         <x-ui.card class="p-4 {{ $counts['pending_verification'] > 0 ? 'border-warm/50' : '' }}">
             <p class="text-[10px] font-medium uppercase tracking-[0.16em] text-warm">Perlu Verifikasi</p>
-            <p class="mt-2 font-mono text-2xl font-medium text-warm">{{ number_format($counts['pending_verification']) }}</p>
+            <p class="mt-2 font-mono text-2xl font-medium text-warm">
+                {{ number_format($counts['pending_verification']) }}
+            </p>
         </x-ui.card>
 
         <x-ui.card class="p-4">
@@ -974,6 +1266,7 @@ new class extends Component {
             $tabs = [
                 'all' => 'Semua',
                 'pending_verification' => 'Menunggu Verifikasi',
+                'pending_docs' => 'Dokumen Perlu Cek',
                 'pending_payment' => 'Menunggu Bayar',
                 'partially_paid' => 'DP Terbayar',
                 'paid' => 'Lunas',
@@ -981,11 +1274,8 @@ new class extends Component {
             ];
         @endphp
         @foreach ($tabs as $key => $label)
-            <button
-                type="button"
-                wire:click="setStatusFilter('{{ $key }}')"
-                class="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors {{ $statusFilter === $key ? 'border-primary bg-primary text-primary-ink' : 'border-hairline bg-surface text-ink-muted hover:border-hairline-strong hover:text-ink' }}"
-            >
+            <button type="button" wire:click="setStatusFilter('{{ $key }}')"
+                class="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors {{ $statusFilter === $key ? 'border-primary bg-primary text-primary-ink' : 'border-hairline bg-surface text-ink-muted hover:border-hairline-strong hover:text-ink' }}">
                 <span>{{ $label }}</span>
                 <span class="font-mono text-[10px] {{ $statusFilter === $key ? 'text-primary-ink/80' : 'text-ink-soft' }}">
                     {{ $counts[$key] ?? 0 }}
@@ -998,7 +1288,8 @@ new class extends Component {
     <x-ui.card padding="p-0" class="overflow-hidden">
         <div class="overflow-x-auto">
             <table class="w-full text-start text-xs">
-                <thead class="border-b border-hairline bg-surface-alt/50 text-[10px] uppercase tracking-[0.14em] text-ink-soft">
+                <thead
+                    class="border-b border-hairline bg-surface-alt/50 text-[10px] uppercase tracking-[0.14em] text-ink-soft">
                     <tr>
                         <th class="px-5 py-3.5 text-start font-medium">Kode Booking</th>
                         <th class="px-5 py-3.5 text-start font-medium">Pemesan</th>
@@ -1013,7 +1304,9 @@ new class extends Component {
                         @php
                             $rowPkgName = $row->package?->translation($locale)?->name ?? $row->package?->slug ?? '—';
                             $rowPendingInv = $row->invoices->firstWhere('status', 'pending');
+                            $rowPendingDocs = (int) ($row->pending_travel_docs_count ?? 0);
                             $rowRemaining = max(0, (int) $row->total_amount - (int) $row->paid_amount);
+                            $actionLabel = $rowPendingInv ? 'Verifikasi' : ($rowPendingDocs > 0 ? 'Cek Dokumen' : 'Detail');
                         @endphp
                         <tr wire:key="bk-row-{{ $row->id }}" class="transition-colors hover:bg-surface-alt/30">
                             <td class="px-5 py-4 align-top">
@@ -1025,7 +1318,9 @@ new class extends Component {
 
                             <td class="px-5 py-4 align-top">
                                 <p class="font-medium text-ink">{{ $row->lead?->full_name ?? '—' }}</p>
-                                <p class="mt-0.5 font-mono text-[11px] text-ink-muted" dir="ltr">{{ $row->lead?->phone ?? '—' }}</p>
+                                <p class="mt-0.5 font-mono text-[11px] text-ink-muted" dir="ltr">
+                                    {{ $row->lead?->phone ?? '—' }}
+                                </p>
                                 @if ($row->user_id)
                                     <p class="mt-0.5 text-[10px] font-medium text-warm">Portal aktif</p>
                                 @endif
@@ -1034,18 +1329,21 @@ new class extends Component {
                             <td class="px-5 py-4 align-top">
                                 <p class="font-medium text-ink">{{ $rowPkgName }}</p>
                                 <p class="mt-0.5 text-[11px] text-ink-muted" dir="ltr">
-                                    {{ $row->departure?->departure_date?->format('d M Y') ?? '—' }} · {{ ucfirst($row->room_type) }} · {{ $row->pax_count }} pax
+                                    {{ $row->departure?->departure_date?->format('d M Y') ?? '—' }} ·
+                                    {{ ucfirst($row->room_type) }} · {{ $row->pax_count }} pax
                                 </p>
                             </td>
 
                             <td class="px-5 py-4 align-top">
                                 <p class="font-mono text-ink" dir="ltr">
                                     Rp {{ number_format((int) $row->paid_amount, 0, ',', '.') }}
-                                    <span class="text-ink-soft">/ {{ number_format((int) $row->total_amount, 0, ',', '.') }}</span>
+                                    <span class="text-ink-soft">/
+                                        {{ number_format((int) $row->total_amount, 0, ',', '.') }}</span>
                                 </p>
                                 @if ($rowPendingInv)
                                     <p class="mt-0.5 text-[11px] font-medium text-warm" dir="ltr">
-                                        Cek {{ $this->typeLabel($rowPendingInv->type) }}: Rp {{ number_format((int) $rowPendingInv->amount, 0, ',', '.') }}
+                                        Cek {{ $this->typeLabel($rowPendingInv->type) }}: Rp
+                                        {{ number_format((int) $rowPendingInv->amount, 0, ',', '.') }}
                                     </p>
                                 @elseif ($rowRemaining > 0 && !in_array($row->status, ['cancelled', 'expired'], true))
                                     <p class="mt-0.5 text-[11px] text-ink-soft" dir="ltr">
@@ -1055,19 +1353,22 @@ new class extends Component {
                             </td>
 
                             <td class="px-5 py-4 align-top">
-                                <x-ui.badge variant="{{ $this->statusBadgeVariant($row->status) }}">
-                                    {{ $this->statusLabel($row->status) }}
-                                </x-ui.badge>
+                                <div class="flex flex-col items-start gap-1">
+                                    <x-ui.badge variant="{{ $this->statusBadgeVariant($row->status) }}">
+                                        {{ $this->statusLabel($row->status) }}
+                                    </x-ui.badge>
+                                    @if ($rowPendingDocs > 0)
+                                        <span class="text-[10px] font-medium text-warm">
+                                            {{ $rowPendingDocs }} dok. perlu cek
+                                        </span>
+                                    @endif
+                                </div>
                             </td>
 
                             <td class="px-5 py-4 text-end align-top">
-                                <x-ui.button
-                                    type="button"
-                                    variant="{{ $rowPendingInv ? 'primary' : 'outline' }}"
-                                    size="sm"
-                                    wire:click="openBooking({{ $row->id }})"
-                                >
-                                    {{ $rowPendingInv ? 'Verifikasi' : 'Detail' }}
+                                <x-ui.button type="button" variant="{{ $rowPendingInv ? 'primary' : 'outline' }}" size="sm"
+                                    wire:click="openBooking({{ $row->id }})">
+                                    {{ $actionLabel }}
                                 </x-ui.button>
                             </td>
                         </tr>
@@ -1100,44 +1401,43 @@ new class extends Component {
             $canInvite = in_array($selectedBooking->status, ['partially_paid', 'paid', 'confirmed'], true);
             $canCancel = (int) $selectedBooking->paid_amount === 0
                 && !$pendingInvoice
-                && !in_array($selectedBooking->status, ['cancelled'], true);
+                && !in_array($selectedBooking->status, ['cancelled', 'expired'], true);
             $isPreviewableImage = $pendingProof && in_array($pendingProof->mime_type, ['image/jpeg', 'image/png', 'image/webp'], true);
             $isPreviewablePdf = $pendingProof && $pendingProof->mime_type === 'application/pdf';
             $hasFreshInviteLink = $generatedInviteUrl && $generatedInviteBookingId === $selectedBooking->id;
+            $pendingTravelDocsCount = $travelDocuments->where('status', 'pending')->count();
+            $verifiedTravelDocsCount = $travelDocuments->where('status', 'verified')->count();
         @endphp
 
-        <div
-            class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-xs sm:p-8"
-            wire:key="modal-bk-{{ $selectedBooking->id }}"
-            x-data
-            @keydown.escape.window="$wire.closeBooking()"
-        >
-            <div
-                class="relative my-auto w-full max-w-4xl rounded-2xl border border-hairline bg-canvas shadow-2xl"
-                @click.stop
-            >
+        <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-xs sm:p-8"
+            wire:key="modal-bk-{{ $selectedBooking->id }}" x-data @keydown.escape.window="$wire.closeBooking()">
+            <div class="relative my-auto w-full max-w-4xl rounded-2xl border border-hairline bg-canvas shadow-2xl"
+                @click.stop>
                 {{-- Modal Header --}}
-                <div class="flex flex-wrap items-start justify-between gap-4 rounded-t-2xl border-b border-hairline bg-surface px-6 py-5">
+                <div
+                    class="flex flex-wrap items-start justify-between gap-4 rounded-t-2xl border-b border-hairline bg-surface px-6 py-5">
                     <div class="space-y-1 text-start">
                         <div class="flex flex-wrap items-center gap-2.5">
-                            <span class="font-mono text-sm font-medium text-ink" dir="ltr">{{ $selectedBooking->booking_code }}</span>
+                            <span class="font-mono text-sm font-medium text-ink"
+                                dir="ltr">{{ $selectedBooking->booking_code }}</span>
                             <x-ui.badge variant="{{ $this->statusBadgeVariant($selectedBooking->status) }}">
                                 {{ $this->statusLabel($selectedBooking->status) }}
                             </x-ui.badge>
+                            @if ($pendingTravelDocsCount > 0)
+                                <x-ui.badge variant="warm">{{ $pendingTravelDocsCount }} Dok. Pending</x-ui.badge>
+                            @endif
                         </div>
                         <p class="text-xs text-ink-muted">
-                            {{ $selPkgName }} · {{ $selDep?->departure_date?->format('d M Y') ?? '—' }} · {{ ucfirst($selectedBooking->room_type) }} · {{ $selectedBooking->pax_count }} jamaah
+                            {{ $selPkgName }} · {{ $selDep?->departure_date?->format('d M Y') ?? '—' }} ·
+                            {{ ucfirst($selectedBooking->room_type) }} · {{ $selectedBooking->pax_count }} jamaah
                         </p>
                     </div>
 
-                    <button
-                        type="button"
-                        wire:click="closeBooking"
+                    <button type="button" wire:click="closeBooking"
                         class="inline-flex size-8 items-center justify-center rounded-lg border border-hairline text-ink-muted transition-colors hover:border-hairline-strong hover:text-ink"
-                        aria-label="Tutup"
-                    >
+                        aria-label="Tutup">
                         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18" />
                         </svg>
                     </button>
                 </div>
@@ -1151,7 +1451,8 @@ new class extends Component {
                     @endif
 
                     @if ($flashError)
-                        <div class="rounded-xl border border-red-700/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
+                        <div
+                            class="rounded-xl border border-red-700/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
                             {{ $flashError }}
                         </div>
                     @endif
@@ -1173,24 +1474,40 @@ new class extends Component {
                         </div>
 
                         <div class="space-y-2 rounded-xl border border-hairline bg-surface p-4 text-xs">
-                            <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Ringkasan Biaya &amp; Kuota</p>
+                            <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Ringkasan Biaya
+                                &amp; Kuota</p>
+                            <div class="flex justify-between gap-2">
+                                <span class="text-ink-soft">Rincian</span>
+                                <span class="text-end text-ink-muted">
+                                    {{ ucfirst($selectedBooking->room_type) }} ·
+                                    <span class="font-mono text-ink" dir="ltr">{{ $selectedBooking->pax_count }} × Rp
+                                        {{ number_format((int) $selectedBooking->unit_price, 0, ',', '.') }}</span>
+                                </span>
+                            </div>
                             <div class="flex justify-between gap-2">
                                 <span class="text-ink-soft">Total Tagihan</span>
-                                <span class="font-mono font-medium text-ink" dir="ltr">Rp {{ number_format((int) $selectedBooking->total_amount, 0, ',', '.') }}</span>
+                                <span class="font-mono font-medium text-ink" dir="ltr">Rp
+                                    {{ number_format((int) $selectedBooking->total_amount, 0, ',', '.') }}</span>
                             </div>
                             <div class="flex justify-between gap-2">
                                 <span class="text-ink-soft">Sudah Terverifikasi</span>
-                                <span class="font-mono text-ink" dir="ltr">Rp {{ number_format((int) $selectedBooking->paid_amount, 0, ',', '.') }}</span>
+                                <span class="font-mono text-ink" dir="ltr">
+                                    {{ (int) $selectedBooking->paid_amount > 0 ? '− ' : '' }}Rp
+                                    {{ number_format((int) $selectedBooking->paid_amount, 0, ',', '.') }}
+                                </span>
                             </div>
-                            <div class="flex justify-between gap-2">
-                                <span class="text-ink-soft">Sisa Tagihan</span>
-                                <span class="font-mono font-medium text-warm" dir="ltr">Rp {{ number_format($selRemaining, 0, ',', '.') }}</span>
+                            <div class="flex justify-between gap-2 border-t border-hairline pt-2">
+                                <span class="font-medium text-ink">Sisa Tagihan</span>
+                                <span class="font-mono font-medium {{ $selRemaining > 0 ? 'text-warm' : 'text-ink' }}"
+                                    dir="ltr">Rp {{ number_format($selRemaining, 0, ',', '.') }}</span>
                             </div>
                             @if ($selDep)
-                                <div class="flex justify-between gap-2 border-t border-hairline pt-2 text-[11px] text-ink-muted">
+                                <div
+                                    class="flex justify-between gap-2 border-t border-hairline pt-2 text-[11px] text-ink-muted">
                                     <span>Kuota Jadwal ({{ $selDep->departure_code }})</span>
                                     <span class="font-mono" dir="ltr">
-                                        Terjual {{ $selDep->quota_sold }} · Hold {{ $selDep->quota_reserved }} / {{ $selDep->quota_total }}
+                                        Terjual {{ $selDep->quota_sold }} · Hold {{ $selDep->quota_reserved }} /
+                                        {{ $selDep->quota_total }}
                                     </span>
                                 </div>
                             @endif
@@ -1202,10 +1519,12 @@ new class extends Component {
                         <div class="space-y-4 rounded-2xl border border-warm/45 bg-surface p-5">
                             <div class="flex flex-wrap items-start justify-between gap-3">
                                 <div>
-                                    <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-warm">Menunggu Verifikasi Admin</p>
+                                    <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-warm">Menunggu
+                                        Verifikasi Admin</p>
                                     <h3 class="mt-1 text-base font-semibold text-ink">
                                         {{ $this->typeLabel($pendingInvoice->type) }} —
-                                        <span class="font-mono" dir="ltr">Rp {{ number_format((int) $pendingInvoice->amount, 0, ',', '.') }}</span>
+                                        <span class="font-mono" dir="ltr">Rp
+                                            {{ number_format((int) $pendingInvoice->amount, 0, ',', '.') }}</span>
                                     </h3>
                                     <p class="mt-0.5 font-mono text-[11px] text-ink-soft" dir="ltr">
                                         {{ $pendingInvoice->invoice_number }}
@@ -1237,24 +1556,21 @@ new class extends Component {
                                 <div class="space-y-3 rounded-xl border border-hairline bg-canvas p-4">
                                     <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                                         <div class="min-w-0">
-                                            <p class="truncate font-mono text-[11px] text-ink" dir="ltr">{{ $pendingProof->original_name }}</p>
+                                            <p class="truncate font-mono text-[11px] text-ink" dir="ltr">
+                                                {{ $pendingProof->original_name }}
+                                            </p>
                                             <p class="text-[10px] text-ink-soft" dir="ltr">
-                                                {{ number_format($pendingProof->file_size / 1024, 1) }} KB · SHA-256: {{ substr((string) $pendingProof->checksum_sha256, 0, 12) }}…
+                                                {{ number_format($pendingProof->file_size / 1024, 1) }} KB · SHA-256:
+                                                {{ substr((string) $pendingProof->checksum_sha256, 0, 12) }}…
                                             </p>
                                         </div>
                                         <div class="flex items-center gap-2">
-                                            <a
-                                                href="{{ $proofViewUrl }}"
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-alt"
-                                            >
+                                            <a href="{{ $proofViewUrl }}" target="_blank" rel="noopener noreferrer"
+                                                class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-alt">
                                                 Buka Tab Baru
                                             </a>
-                                            <a
-                                                href="{{ $proofDownloadUrl }}"
-                                                class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-alt"
-                                            >
+                                            <a href="{{ $proofDownloadUrl }}"
+                                                class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-alt">
                                                 Unduh
                                             </a>
                                         </div>
@@ -1262,20 +1578,19 @@ new class extends Component {
 
                                     @if ($isPreviewableImage)
                                         <div class="overflow-hidden rounded-lg border border-hairline bg-surface">
-                                            <img
-                                                src="{{ $proofViewUrl }}"
-                                                alt="Bukti transfer {{ $pendingInvoice->invoice_number }}"
-                                                class="mx-auto max-h-96 w-auto object-contain"
-                                            >
+                                            <img src="{{ $proofViewUrl }}" alt="Bukti transfer {{ $pendingInvoice->invoice_number }}"
+                                                class="mx-auto max-h-96 w-auto object-contain">
                                         </div>
                                     @elseif ($isPreviewablePdf)
                                         <div class="rounded-lg border border-hairline bg-surface p-3 text-xs text-ink-muted">
-                                            File berupa dokumen PDF. Klik <strong>Buka Tab Baru</strong> atau <strong>Unduh</strong> untuk memeriksa detail mutasi.
+                                            File berupa dokumen PDF. Klik <strong>Buka Tab Baru</strong> atau <strong>Unduh</strong>
+                                            untuk memeriksa detail mutasi.
                                         </div>
                                     @endif
                                 </div>
                             @else
-                                <p class="rounded-lg border border-red-700/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-400">
+                                <p
+                                    class="rounded-lg border border-red-700/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-400">
                                     Metadata bukti transfer tidak ditemukan pada booking ini.
                                 </p>
                             @endif
@@ -1292,12 +1607,19 @@ new class extends Component {
                             @if ($confirmApprove)
                                 <div class="space-y-3 rounded-xl border border-warm/40 bg-canvas p-4 text-xs">
                                     <p class="leading-relaxed text-ink">
-                                        Pastikan dana sebesar <strong class="font-mono">Rp {{ number_format((int) $pendingInvoice->amount, 0, ',', '.') }}</strong> sudah benar-benar masuk ke rekening perusahaan.
-                                        Status booking akan naik menjadi <strong>{{ $selWillFullyPay ? 'Lunas' : 'DP Terbayar' }}</strong>@if ($selIsFirstPayment) dan <strong>{{ $selectedBooking->pax_count }} kursi</strong> akan dipindahkan dari Hold ke Terjual @endif.
+                                        Pastikan dana sebesar <strong class="font-mono">Rp
+                                            {{ number_format((int) $pendingInvoice->amount, 0, ',', '.') }}</strong> sudah
+                                        benar-benar masuk ke rekening perusahaan.
+                                        Status booking akan naik menjadi
+                                        <strong>{{ $selWillFullyPay ? 'Lunas' : 'DP Terbayar' }}</strong>@if ($selIsFirstPayment)
+                                            dan <strong>{{ $selectedBooking->pax_count }} kursi</strong> akan dipindahkan dari Hold ke
+                                        Terjual @endif.
                                     </p>
                                     <div class="flex flex-wrap gap-2">
-                                        <x-ui.button type="button" size="sm" wire:click="approvePendingInvoice" wire:loading.attr="disabled">
-                                            <span wire:loading.remove wire:target="approvePendingInvoice">Ya, Konfirmasi &amp; Setujui</span>
+                                        <x-ui.button type="button" size="sm" wire:click="approvePendingInvoice"
+                                            wire:loading.attr="disabled">
+                                            <span wire:loading.remove wire:target="approvePendingInvoice">Ya, Konfirmasi &amp;
+                                                Setujui</span>
                                             <span wire:loading wire:target="approvePendingInvoice">Memproses...</span>
                                         </x-ui.button>
                                         <x-ui.button type="button" variant="outline" size="sm" wire:click="toggleApproveConfirm">
@@ -1308,24 +1630,22 @@ new class extends Component {
                             @endif
 
                             @if ($showRejectForm)
-                                <form wire:submit="rejectPendingInvoice" class="space-y-3 rounded-xl border border-red-700/30 bg-red-500/5 p-4 text-xs">
+                                <form wire:submit="rejectPendingInvoice"
+                                    class="space-y-3 rounded-xl border border-red-700/30 bg-red-500/5 p-4 text-xs">
                                     <div>
-                                        <label class="mb-1.5 block font-medium text-ink">Alasan Penolakan (ditampilkan ke jamaah) *</label>
-                                        <textarea
-                                            rows="2"
-                                            wire:model="rejectReason"
+                                        <label class="mb-1.5 block font-medium text-ink">Alasan Penolakan (ditampilkan ke jamaah)
+                                            *</label>
+                                        <textarea rows="2" wire:model="rejectReason"
                                             placeholder="Mis. Nominal transfer kurang Rp 50.000 / foto bukti terpotong / dana belum masuk mutasi."
-                                            class="w-full rounded-lg border border-hairline-strong bg-surface px-3 py-2 text-xs text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"
-                                        ></textarea>
-                                        @error('rejectReason') <p class="mt-1 text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
+                                            class="w-full rounded-lg border border-hairline-strong bg-surface px-3 py-2 text-xs text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"></textarea>
+                                        @error('rejectReason')
+                                        <p class="mt-1 text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
                                     </div>
                                     <div class="flex flex-wrap gap-2">
-                                        <button
-                                            type="submit"
-                                            wire:loading.attr="disabled"
-                                            class="inline-flex items-center justify-center rounded-lg bg-red-700 px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
-                                        >
-                                            <span wire:loading.remove wire:target="rejectPendingInvoice">Konfirmasi Tolak Bukti</span>
+                                        <button type="submit" wire:loading.attr="disabled"
+                                            class="inline-flex items-center justify-center rounded-lg bg-red-700 px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60">
+                                            <span wire:loading.remove wire:target="rejectPendingInvoice">Konfirmasi Tolak
+                                                Bukti</span>
                                             <span wire:loading wire:target="rejectPendingInvoice">Menyimpan...</span>
                                         </button>
                                         <x-ui.button type="button" variant="outline" size="sm" wire:click="toggleRejectForm">
@@ -1337,11 +1657,158 @@ new class extends Component {
                         </div>
                     @endif
 
+                    {{-- Verifikasi Dokumen Keberangkatan --}}
+                    <div
+                        class="space-y-4 rounded-2xl border {{ $pendingTravelDocsCount > 0 ? 'border-warm/45' : 'border-hairline' }} bg-surface p-5">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-soft">Berkas Jamaah
+                                </p>
+                                <h3 class="mt-1 text-base font-semibold text-ink">Dokumen Keberangkatan</h3>
+                            </div>
+
+                            @if ($travelDocuments->isEmpty())
+                                <x-ui.badge variant="muted">Belum Ada</x-ui.badge>
+                            @elseif ($pendingTravelDocsCount > 0)
+                                <x-ui.badge variant="warm">{{ $pendingTravelDocsCount }} Perlu Cek</x-ui.badge>
+                            @else
+                                <x-ui.badge variant="ink">{{ $verifiedTravelDocsCount }}/{{ $travelDocuments->count() }}
+                                    Terverifikasi</x-ui.badge>
+                            @endif
+                        </div>
+
+                        @if ($travelDocuments->isEmpty())
+                            <p class="text-xs leading-relaxed text-ink-muted">
+                                Jamaah belum mengunggah dokumen keberangkatan (KTP, Paspor, KK, Vaksin Meningitis, atau Pas
+                                Foto) melalui Portal Jamaah.
+                            </p>
+                        @else
+                            <div class="space-y-3">
+                                @foreach ($travelDocuments as $doc)
+                                    @php
+                                        $docViewUrl = route('admin.bookings.document', ['locale' => $locale, 'document' => $doc->id]);
+                                        $docDownloadUrl = route('admin.bookings.document', ['locale' => $locale, 'document' => $doc->id, 'download' => 1]);
+                                        $isDocImage = in_array($doc->mime_type, ['image/jpeg', 'image/png', 'image/webp'], true);
+                                        $isRejectOpen = $rejectDocId === $doc->id;
+                                    @endphp
+                                    <div wire:key="tdoc-{{ $doc->id }}" x-data="{ showPreview: false }"
+                                        class="space-y-3 rounded-xl border border-hairline bg-canvas p-4 text-xs">
+                                        <div class="flex flex-wrap items-start justify-between gap-3">
+                                            <div class="min-w-0 space-y-1">
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <p class="font-semibold text-ink">
+                                                        {{ $this->documentTypeLabel($doc->document_type) }}
+                                                    </p>
+                                                    <x-ui.badge variant="{{ $this->documentStatusVariant($doc->status) }}">
+                                                        {{ $this->documentStatusLabel($doc->status) }}
+                                                    </x-ui.badge>
+                                                </div>
+                                                <p class="truncate font-mono text-[11px] text-ink-muted" dir="ltr">
+                                                    {{ $doc->original_name }}
+                                                </p>
+                                                <p class="text-[10px] text-ink-soft" dir="ltr">
+                                                    {{ number_format($doc->file_size / 1024, 1) }} KB · Unggah
+                                                    {{ $doc->created_at?->format('d M Y, H:i') }} · SHA-256:
+                                                    {{ substr((string) $doc->checksum_sha256, 0, 12) }}…
+                                                </p>
+                                                @if ($doc->status === 'verified' && $doc->verified_at)
+                                                    <p class="text-[10px] text-ink-muted">
+                                                        Diverifikasi {{ $doc->verified_at->format('d M Y, H:i') }}@if ($doc->verifier)
+                                                        oleh {{ $doc->verifier->name }}@endif
+                                                    </p>
+                                                @endif
+                                                @if ($doc->status === 'rejected' && $doc->rejection_reason)
+                                                    <p class="text-[11px] font-medium text-red-700 dark:text-red-400">
+                                                        Alasan penolakan: {{ $doc->rejection_reason }}
+                                                    </p>
+                                                @endif
+                                            </div>
+
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                @if ($isDocImage)
+                                                    <button type="button" @click="showPreview = !showPreview"
+                                                        class="rounded-lg border border-hairline-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt">
+                                                        <span x-show="!showPreview">Pratinjau</span>
+                                                        <span x-show="showPreview" x-cloak>Tutup</span>
+                                                    </button>
+                                                @endif
+                                                <a href="{{ $docViewUrl }}" target="_blank" rel="noopener noreferrer"
+                                                    class="rounded-lg border border-hairline-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt">
+                                                    Buka
+                                                </a>
+                                                <a href="{{ $docDownloadUrl }}"
+                                                    class="rounded-lg border border-hairline-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-alt">
+                                                    Unduh
+                                                </a>
+                                            </div>
+                                        </div>
+
+                                        @if ($isDocImage)
+                                            <template x-if="showPreview">
+                                                <div class="overflow-hidden rounded-lg border border-hairline bg-surface p-2">
+                                                    <img src="{{ $docViewUrl }}"
+                                                        alt="{{ $this->documentTypeLabel($doc->document_type) }} — {{ $doc->original_name }}"
+                                                        class="mx-auto max-h-80 w-auto rounded object-contain">
+                                                </div>
+                                            </template>
+                                        @endif
+
+                                        <div class="flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
+                                            @if ($doc->status !== 'verified')
+                                                <x-ui.button type="button" size="sm" wire:click="approveTravelDocument({{ $doc->id }})"
+                                                    wire:loading.attr="disabled" wire:target="approveTravelDocument({{ $doc->id }})">
+                                                    <span wire:loading.remove
+                                                        wire:target="approveTravelDocument({{ $doc->id }})">Verifikasi Dokumen</span>
+                                                    <span wire:loading
+                                                        wire:target="approveTravelDocument({{ $doc->id }})">Menyimpan...</span>
+                                                </x-ui.button>
+                                            @endif
+
+                                            <x-ui.button type="button" variant="outline" size="sm"
+                                                wire:click="openRejectDocumentForm({{ $doc->id }})">
+                                                {{ $isRejectOpen ? 'Tutup Form Tolak' : 'Tolak' }}
+                                            </x-ui.button>
+                                        </div>
+
+                                        @if ($isRejectOpen)
+                                            <form wire:submit="rejectTravelDocument"
+                                                class="space-y-3 rounded-xl border border-red-700/30 bg-red-500/5 p-3.5 text-xs">
+                                                <div>
+                                                    <label class="mb-1.5 block font-medium text-ink">Alasan Penolakan Dokumen (tampil di
+                                                        Portal Jamaah) *</label>
+                                                    <textarea rows="2" wire:model="rejectDocReason"
+                                                        placeholder="Mis. Foto paspor blur / masa berlaku kurang dari 6 bulan / sudut KTP terpotong."
+                                                        class="w-full rounded-lg border border-hairline-strong bg-surface px-3 py-2 text-xs text-ink placeholder:text-ink-soft focus:border-primary focus:outline-none"></textarea>
+                                                    @error('rejectDocReason')
+                                                    <p class="mt-1 text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
+                                                </div>
+                                                <div class="flex flex-wrap gap-2">
+                                                    <button type="submit" wire:loading.attr="disabled"
+                                                        wire:target="rejectTravelDocument"
+                                                        class="inline-flex items-center justify-center rounded-lg bg-red-700 px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60">
+                                                        <span wire:loading.remove wire:target="rejectTravelDocument">Konfirmasi Tolak
+                                                            Dokumen</span>
+                                                        <span wire:loading wire:target="rejectTravelDocument">Menyimpan...</span>
+                                                    </button>
+                                                    <x-ui.button type="button" variant="outline" size="sm"
+                                                        wire:click="cancelRejectDocumentForm">
+                                                        Batal
+                                                    </x-ui.button>
+                                                </div>
+                                            </form>
+                                        @endif
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+
                     {{-- Undangan Portal Jamaah --}}
                     <div class="space-y-4 rounded-2xl border border-hairline bg-surface p-5">
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div>
-                                <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-soft">Akses Jamaah</p>
+                                <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-soft">Akses Jamaah
+                                </p>
                                 <h3 class="mt-1 text-base font-semibold text-ink">Undangan Portal Jamaah</h3>
                             </div>
                             @if ($selectedBooking->user)
@@ -1358,61 +1825,72 @@ new class extends Component {
                                 <p class="font-medium text-ink">{{ $selectedBooking->user->name }}</p>
                                 <p class="mt-0.5 font-mono text-ink-muted" dir="ltr">{{ $selectedBooking->user->email }}</p>
                                 <p class="mt-2 text-[11px] text-ink-soft">
-                                    Booking ini sudah aktif di Portal Jamaah. Jamaah bisa memantau status pembayaran dan mengunggah dokumen keberangkatan.
+                                    Booking ini sudah aktif di Portal Jamaah. Jamaah bisa memantau status pembayaran dan
+                                    mengunggah dokumen keberangkatan.
                                 </p>
                             </div>
                         @elseif (!$canInvite)
                             <p class="text-xs leading-relaxed text-ink-muted">
-                                Undangan Portal Jamaah dapat dibuat setelah pembayaran DP atau Pelunasan diverifikasi oleh admin/sales.
+                                Undangan Portal Jamaah dapat dibuat setelah pembayaran DP atau Pelunasan diverifikasi oleh
+                                admin/sales.
                             </p>
                         @else
                             <p class="text-xs leading-relaxed text-ink-muted">
-                                Buat tautan aktivasi sekali pakai (berlaku 7 hari) agar jamaah bisa membuat password, melihat tagihan, dan mengunggah dokumen keberangkatan di <span class="font-mono">/portal</span>.
+                                Buat tautan aktivasi sekali pakai (berlaku 7 hari) agar jamaah bisa membuat password, melihat
+                                tagihan, dan mengunggah dokumen keberangkatan di <span class="font-mono">/portal</span>.
                             </p>
 
                             {{-- Form Nama & Email Undangan --}}
                             <div class="grid gap-3 sm:grid-cols-2">
                                 <div>
                                     <label class="mb-1.5 block text-xs font-medium text-ink">Nama Jamaah *</label>
-                                    <input
-                                        type="text"
-                                        wire:model="inviteName"
-                                        placeholder="Nama lengkap pemesan"
-                                        class="w-full rounded-lg border border-hairline-strong bg-canvas px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none"
-                                    >
-                                    @error('inviteName') <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
+                                    <input type="text" wire:model="inviteName" placeholder="Nama lengkap pemesan"
+                                        class="w-full rounded-lg border border-hairline-strong bg-canvas px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none">
+                                    @error('inviteName')
+                                    <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
                                 </div>
 
                                 <div>
                                     <label class="mb-1.5 block text-xs font-medium text-ink">Email Undangan *</label>
-                                    <input
-                                        type="email"
-                                        dir="ltr"
-                                        wire:model.live.debounce.400ms="inviteEmail"
+                                    <input type="email" dir="ltr" wire:model.live.debounce.400ms="inviteEmail"
                                         placeholder="jamaah@email.com"
-                                        class="w-full rounded-lg border border-hairline-strong bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-primary focus:outline-none"
-                                    >
-                                    @error('inviteEmail') <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
+                                        class="w-full rounded-lg border border-hairline-strong bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-primary focus:outline-none">
+                                    @error('inviteEmail')
+                                    <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p> @enderror
                                 </div>
                             </div>
 
                             {{-- Deteksi akun existing --}}
                             @if ($existingUserForEmail)
                                 @if ($existingUserForEmail->role?->slug === 'jamaah')
-                                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warm/40 bg-canvas p-3.5 text-xs">
-                                        <div>
-                                            <p class="font-medium text-ink">Akun jamaah sudah terdaftar</p>
-                                            <p class="mt-0.5 text-ink-muted">
-                                                {{ $existingUserForEmail->name }} (<span class="font-mono" dir="ltr">{{ $existingUserForEmail->email }}</span>)
-                                            </p>
+                                    @if ($existingUserForEmail->is_active)
+                                        <div
+                                            class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warm/40 bg-canvas p-3.5 text-xs">
+                                            <div>
+                                                <p class="font-medium text-ink">Akun jamaah sudah terdaftar</p>
+                                                <p class="mt-0.5 text-ink-muted">
+                                                    {{ $existingUserForEmail->name }} (<span class="font-mono"
+                                                        dir="ltr">{{ $existingUserForEmail->email }}</span>)
+                                                </p>
+                                            </div>
+                                            <x-ui.button type="button" size="sm" wire:click="linkExistingJamaah">
+                                                Hubungkan ke Akun Jamaah
+                                            </x-ui.button>
                                         </div>
-                                        <x-ui.button type="button" size="sm" wire:click="linkExistingJamaah">
-                                            Hubungkan ke Akun Jamaah
-                                        </x-ui.button>
-                                    </div>
+                                    @else
+                                        <div
+                                            class="rounded-xl border border-red-700/30 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-400">
+                                            Akun jamaah <strong>{{ $existingUserForEmail->name }}</strong> (<span class="font-mono"
+                                                dir="ltr">{{ $existingUserForEmail->email }}</span>) sedang nonaktif. Aktifkan akun terlebih
+                                            dahulu sebelum menghubungkan booking ini.
+                                        </div>
+                                    @endif
                                 @else
-                                    <div class="rounded-xl border border-red-700/30 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-400">
-                                        Email ini sudah terdaftar sebagai akun staf (<strong>{{ $existingUserForEmail->role?->name ?? $existingUserForEmail->role?->slug }}</strong>). Gunakan email jamaah lain untuk mengundang ke Portal.
+                                    <div
+                                        class="rounded-xl border border-red-700/30 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-400">
+                                        Email ini sudah terdaftar sebagai akun staf
+                                        (<strong>{{ $existingUserForEmail->role?->name ?? $existingUserForEmail->role?->slug }}</strong>).
+                                        Gunakan email jamaah lain untuk mengundang ke Portal.
                                     </div>
                                 @endif
                             @else
@@ -1427,7 +1905,8 @@ new class extends Component {
                                                     ? ['Kedaluwarsa', 'muted']
                                                     : ['Menunggu Aktivasi', 'warm']));
                                     @endphp
-                                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-canvas p-3.5 text-xs">
+                                    <div
+                                        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-canvas p-3.5 text-xs">
                                         <div class="space-y-0.5">
                                             <div class="flex items-center gap-2">
                                                 <x-ui.badge variant="{{ $invStatus[1] }}">{{ $invStatus[0] }}</x-ui.badge>
@@ -1438,11 +1917,8 @@ new class extends Component {
                                             </p>
                                         </div>
                                         @if (!$latestInvitation->accepted_at && !$latestInvitation->revoked_at)
-                                            <button
-                                                type="button"
-                                                wire:click="revokePortalInvitation({{ $latestInvitation->id }})"
-                                                class="text-[11px] font-medium text-red-700 underline-offset-2 hover:underline dark:text-red-400"
-                                            >
+                                            <button type="button" wire:click="revokePortalInvitation({{ $latestInvitation->id }})"
+                                                class="text-[11px] font-medium text-red-700 underline-offset-2 hover:underline dark:text-red-400">
                                                 Cabut Undangan
                                             </button>
                                         @endif
@@ -1450,7 +1926,8 @@ new class extends Component {
                                 @endif
 
                                 <div class="flex flex-wrap items-center gap-2.5">
-                                    <x-ui.button type="button" size="sm" wire:click="generatePortalInvitation" wire:loading.attr="disabled">
+                                    <x-ui.button type="button" size="sm" wire:click="generatePortalInvitation"
+                                        wire:loading.attr="disabled">
                                         <span wire:loading.remove wire:target="generatePortalInvitation">
                                             {{ $latestInvitation && !$latestInvitation->accepted_at ? 'Buat Ulang Link Undangan' : 'Buat Link Undangan Portal' }}
                                         </span>
@@ -1459,59 +1936,77 @@ new class extends Component {
                                 </div>
                             @endif
 
-                            {{-- Link Undangan Sekali Tampil --}}
+                            {{-- Link Undangan Sekali Tampil (aman di HTTP lokal) --}}
                             @if ($hasFreshInviteLink)
-                                <div
-                                    class="space-y-3 rounded-xl border border-warm/45 bg-canvas p-4 text-xs"
-                                    x-data="{
-                                        copiedKey: null,
-                                        copyText(val, key) {
-                                            if (navigator.clipboard && navigator.clipboard.writeText) {
-                                                navigator.clipboard.writeText(val);
-                                            }
-                                            this.copiedKey = key;
-                                            setTimeout(() => { if (this.copiedKey === key) this.copiedKey = null; }, 1800);
-                                        }
-                                    }"
-                                >
+                                <div class="space-y-3 rounded-xl border border-warm/45 bg-canvas p-4 text-xs" x-data="{
+                                                                                        copiedKey: null,
+                                                                                        copyFailedKey: null,
+                                                                                        async copyText(val, key) {
+                                                                                            let ok = false;
+                                                                                            if (navigator.clipboard && window.isSecureContext) {
+                                                                                                try {
+                                                                                                    await navigator.clipboard.writeText(val);
+                                                                                                    ok = true;
+                                                                                                } catch (e) {
+                                                                                                    ok = false;
+                                                                                                }
+                                                                                            }
+                                                                                            if (!ok) {
+                                                                                                try {
+                                                                                                    const ta = document.createElement('textarea');
+                                                                                                    ta.value = val;
+                                                                                                    ta.setAttribute('readonly', '');
+                                                                                                    ta.style.position = 'fixed';
+                                                                                                    ta.style.left = '-9999px';
+                                                                                                    ta.style.opacity = '0';
+                                                                                                    document.body.appendChild(ta);
+                                                                                                    ta.select();
+                                                                                                    ta.setSelectionRange(0, val.length);
+                                                                                                    ok = document.execCommand('copy');
+                                                                                                    document.body.removeChild(ta);
+                                                                                                } catch (e) {
+                                                                                                    ok = false;
+                                                                                                }
+                                                                                            }
+                                                                                            const self = this;
+                                                                                            if (ok) {
+                                                                                                self.copiedKey = key;
+                                                                                                self.copyFailedKey = null;
+                                                                                                setTimeout(function () { if (self.copiedKey === key) self.copiedKey = null; }, 1800);
+                                                                                            } else {
+                                                                                                self.copyFailedKey = key;
+                                                                                                setTimeout(function () { if (self.copyFailedKey === key) self.copyFailedKey = null; }, 2200);
+                                                                                            }
+                                                                                        }
+                                                                                    }">
                                     <p class="font-semibold text-warm">
                                         Tautan aktivasi hanya ditampilkan sekali — segera salin atau kirim ke jamaah:
                                     </p>
 
-                                    <input
-                                        type="text"
-                                        readonly
-                                        dir="ltr"
-                                        value="{{ $generatedInviteUrl }}"
-                                        class="w-full rounded-lg border border-hairline-strong bg-surface px-3 py-2 font-mono text-[11px] text-ink"
-                                    >
+                                    <input type="text" readonly dir="ltr" value="{{ $generatedInviteUrl }}"
+                                        class="w-full rounded-lg border border-hairline-strong bg-surface px-3 py-2 font-mono text-[11px] text-ink">
 
                                     <div class="flex flex-wrap gap-2">
-                                        <button
-                                            type="button"
-                                            @click="copyText(@js($generatedInviteUrl), 'url')"
-                                            class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors hover:bg-surface-alt"
-                                        >
-                                            <span x-show="copiedKey !== 'url'">Salin Link</span>
+                                        <button type="button" @click="copyText(@js($generatedInviteUrl), 'url')"
+                                            class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors hover:bg-surface-alt">
+                                            <span x-show="copiedKey !== 'url' && copyFailedKey !== 'url'">Salin Link</span>
                                             <span x-show="copiedKey === 'url'" x-cloak class="text-warm">Link Tersalin</span>
+                                            <span x-show="copyFailedKey === 'url'" x-cloak
+                                                class="text-red-700 dark:text-red-400">Salin Manual</span>
                                         </button>
 
-                                        <button
-                                            type="button"
-                                            @click="copyText(@js($generatedInviteMessage), 'wa')"
-                                            class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors hover:bg-surface-alt"
-                                        >
-                                            <span x-show="copiedKey !== 'wa'">Salin Pesan WA</span>
+                                        <button type="button" @click="copyText(@js($generatedInviteMessage), 'wa')"
+                                            class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors hover:bg-surface-alt">
+                                            <span x-show="copiedKey !== 'wa' && copyFailedKey !== 'wa'">Salin Pesan WA</span>
                                             <span x-show="copiedKey === 'wa'" x-cloak class="text-warm">Pesan Tersalin</span>
+                                            <span x-show="copyFailedKey === 'wa'" x-cloak
+                                                class="text-red-700 dark:text-red-400">Salin Manual</span>
                                         </button>
 
                                         @if ($generatedInvitePhone !== '')
-                                            <a
-                                                href="https://wa.me/{{ $generatedInvitePhone }}?text={{ rawurlencode($generatedInviteMessage) }}"
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                class="inline-flex items-center rounded-lg bg-primary px-3 py-1.5 font-medium text-primary-ink transition-opacity hover:opacity-90"
-                                            >
+                                            <a href="https://wa.me/{{ $generatedInvitePhone }}?text={{ rawurlencode($generatedInviteMessage) }}"
+                                                target="_blank" rel="noopener noreferrer"
+                                                class="inline-flex items-center rounded-lg bg-primary px-3 py-1.5 font-medium text-primary-ink transition-opacity hover:opacity-90">
                                                 Kirim via WhatsApp ↗
                                             </a>
                                         @endif
@@ -1543,32 +2038,34 @@ new class extends Component {
                                             $linkedDoc = $this->findLinkedProof($selectedBooking, $inv);
                                         @endphp
                                         <tr wire:key="sel-inv-{{ $inv->id }}">
-                                            <td class="px-4 py-3 font-mono text-[11px] text-ink" dir="ltr">{{ $inv->invoice_number }}</td>
+                                            <td class="px-4 py-3 font-mono text-[11px] text-ink" dir="ltr">
+                                                {{ $inv->invoice_number }}
+                                            </td>
                                             <td class="px-4 py-3 text-ink-muted">{{ $this->typeLabel($inv->type) }}</td>
-                                            <td class="px-4 py-3 font-mono text-ink" dir="ltr">Rp {{ number_format((int) $inv->amount, 0, ',', '.') }}</td>
+                                            <td class="px-4 py-3 font-mono text-ink" dir="ltr">Rp
+                                                {{ number_format((int) $inv->amount, 0, ',', '.') }}
+                                            </td>
                                             <td class="px-4 py-3">
-                                                <x-ui.badge variant="{{ $inv->status === 'paid' ? 'ink' : ($inv->status === 'pending' ? 'warm' : 'muted') }}">
+                                                <x-ui.badge
+                                                    variant="{{ $inv->status === 'paid' ? 'ink' : ($inv->status === 'pending' ? 'warm' : 'muted') }}">
                                                     {{ $this->invoiceStatusLabel($inv->status) }}
                                                 </x-ui.badge>
                                                 @if ($linkedDoc?->status === 'rejected' && $linkedDoc->rejection_reason)
-                                                    <p class="mt-1 text-[10px] text-red-700 dark:text-red-400">Alasan: {{ $linkedDoc->rejection_reason }}</p>
+                                                    <p class="mt-1 text-[10px] text-red-700 dark:text-red-400">Alasan:
+                                                        {{ $linkedDoc->rejection_reason }}
+                                                    </p>
                                                 @endif
                                             </td>
                                             <td class="px-4 py-3 text-end">
                                                 @if ($linkedDoc)
                                                     <div class="inline-flex items-center justify-end gap-3">
-                                                        <a
-                                                            href="{{ route('admin.bookings.proof', ['locale' => $locale, 'document' => $linkedDoc->id]) }}"
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            class="text-[11px] font-medium text-warm underline-offset-2 hover:underline"
-                                                        >
+                                                        <a href="{{ route('admin.bookings.proof', ['locale' => $locale, 'document' => $linkedDoc->id]) }}"
+                                                            target="_blank" rel="noopener noreferrer"
+                                                            class="text-[11px] font-medium text-warm underline-offset-2 hover:underline">
                                                             Lihat
                                                         </a>
-                                                        <a
-                                                            href="{{ route('admin.bookings.proof', ['locale' => $locale, 'document' => $linkedDoc->id, 'download' => 1]) }}"
-                                                            class="text-[11px] font-medium text-ink-muted underline-offset-2 hover:text-ink hover:underline"
-                                                        >
+                                                        <a href="{{ route('admin.bookings.proof', ['locale' => $locale, 'document' => $linkedDoc->id, 'download' => 1]) }}"
+                                                            class="text-[11px] font-medium text-ink-muted underline-offset-2 hover:text-ink hover:underline">
                                                             Unduh
                                                         </a>
                                                     </div>
@@ -1591,31 +2088,24 @@ new class extends Component {
                     @if ($canCancel)
                         <div class="border-t border-hairline pt-4">
                             @if (!$confirmCancel)
-                                <button
-                                    type="button"
-                                    wire:click="toggleCancelConfirm"
-                                    class="text-xs font-medium text-red-700 underline-offset-2 hover:underline dark:text-red-400"
-                                >
+                                <button type="button" wire:click="toggleCancelConfirm"
+                                    class="text-xs font-medium text-red-700 underline-offset-2 hover:underline dark:text-red-400">
                                     Batalkan booking belum dibayar &amp; kembalikan kuota kursi
                                 </button>
                             @else
-                                <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-700/30 bg-red-500/5 p-3.5 text-xs">
+                                <div
+                                    class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-700/30 bg-red-500/5 p-3.5 text-xs">
                                     <p class="text-ink">
-                                        Yakin batalkan <strong>{{ $selectedBooking->booking_code }}</strong> dan lepaskan hold <strong>{{ $selectedBooking->pax_count }} kursi</strong>?
+                                        Yakin batalkan <strong>{{ $selectedBooking->booking_code }}</strong> dan lepaskan hold
+                                        <strong>{{ $selectedBooking->pax_count }} kursi</strong>?
                                     </p>
                                     <div class="flex gap-2">
-                                        <button
-                                            type="button"
-                                            wire:click="cancelUnpaidBooking"
-                                            class="rounded-lg bg-red-700 px-3 py-1.5 font-medium text-white hover:opacity-90"
-                                        >
+                                        <button type="button" wire:click="cancelUnpaidBooking"
+                                            class="rounded-lg bg-red-700 px-3 py-1.5 font-medium text-white hover:opacity-90">
                                             Ya, Batalkan
                                         </button>
-                                        <button
-                                            type="button"
-                                            wire:click="toggleCancelConfirm"
-                                            class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 font-medium text-ink"
-                                        >
+                                        <button type="button" wire:click="toggleCancelConfirm"
+                                            class="rounded-lg border border-hairline-strong bg-surface px-3 py-1.5 font-medium text-ink">
                                             Kembali
                                         </button>
                                     </div>
@@ -1626,13 +2116,11 @@ new class extends Component {
                 </div>
 
                 {{-- Modal Footer --}}
-                <div class="flex items-center justify-between rounded-b-2xl border-t border-hairline bg-surface px-6 py-3.5 text-xs">
-                    <a
-                        href="{{ route('payment.show', ['locale' => $locale, 'code' => $selectedBooking->booking_code]) }}"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="text-ink-muted underline-offset-2 hover:text-ink hover:underline"
-                    >
+                <div
+                    class="flex items-center justify-between rounded-b-2xl border-t border-hairline bg-surface px-6 py-3.5 text-xs">
+                    <a href="{{ route('payment.show', ['locale' => $locale, 'code' => $selectedBooking->booking_code]) }}"
+                        target="_blank" rel="noopener noreferrer"
+                        class="text-ink-muted underline-offset-2 hover:text-ink hover:underline">
                         Buka halaman pembayaran jamaah ↗
                     </a>
                     <x-ui.button type="button" variant="outline" size="sm" wire:click="closeBooking">
