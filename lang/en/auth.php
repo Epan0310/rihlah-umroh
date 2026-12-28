@@ -40,5 +40,5 @@ return [
     'portal_eyebrow' => 'Pilgrim Portal',
     'portal_title' => 'Your journey preparation, :name',
     'portal_subtitle' => 'A private space to track your itinerary, invoices, and travel documents.',
-    'portal_notice' => 'Booking history and private document uploads launch in Milestone 4.',
+    'portal_notice' => 'All documents are stored in private storage and accessible only to you and authorized concierge staff.',
 ];

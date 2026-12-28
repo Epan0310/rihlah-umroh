@@ -40,5 +40,5 @@ return [
     'portal_eyebrow' => 'Portal Jamaah',
     'portal_title' => 'Persiapan ibadah Anda, :name',
     'portal_subtitle' => 'Ruang privat untuk memantau status perjalanan, jadwal, tagihan, dan dokumen penting.',
-    'portal_notice' => 'Riwayat booking dan unggah dokumen privat akan aktif pada Milestone 4.',
+    'portal_notice' => 'Seluruh dokumen disimpan di penyimpanan privat terenkripsi dan hanya dapat diakses oleh Anda serta tim concierge yang berwenang.',
 ];
