@@ -601,6 +601,9 @@ new class extends Component {
                     </div>
                 </x-ui.card>
 
+                {{-- Manifest Data Jamaah --}}
+                <livewire:booking-manifest :booking-id="$activeBooking->id" :key="'portal-manifest-' . $activeBooking->id" />
+
                 {{-- Upload Dokumen Keberangkatan --}}
                 <x-ui.card class="space-y-5 p-6 sm:p-7">
                     <div>

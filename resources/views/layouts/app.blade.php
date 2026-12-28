@@ -76,10 +76,10 @@
 <body
     class="min-h-screen bg-canvas font-sans text-ink antialiased transition-colors duration-200 selection:bg-primary selection:text-primary-ink">
     <header x-data="{ scrolled: false, mobileOpen: false, isHeroHeader: {{ $isHeroHeader ? 'true' : 'false' }} }"
-        x-init="scrolled = window.scrollY > 40" @scroll.window="scrolled = window.scrollY > 40" :class="(!scrolled && isHeroHeader)
+        x-init="scrolled = window.scrollY > 40" @scroll.window.passive="scrolled = window.scrollY > 40" :class="(!scrolled && isHeroHeader)
             ? 'bg-transparent border-transparent text-white'
-            : 'bg-canvas/90 backdrop-blur-md border-hairline text-ink'"
-        class="fixed inset-x-0 top-0 z-40 border-b transition-all duration-300 {{ $isHeroHeader ? 'bg-transparent border-transparent text-white' : 'bg-canvas/90 backdrop-blur-md border-hairline text-ink' }}">
+            : 'bg-canvas/95 backdrop-blur-sm border-hairline text-ink'"
+        class="fixed inset-x-0 top-0 z-40 border-b transition-[background-color,border-color,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {{ $isHeroHeader ? 'bg-transparent border-transparent text-white' : 'bg-canvas/95 backdrop-blur-sm border-hairline text-ink' }}">
         <div class="mx-auto grid h-18 max-w-[1320px] grid-cols-3 items-center px-5 sm:px-8">
             {{-- Left Nav (Desktop) / Menu Toggle (Mobile) --}}
             <div class="flex items-center justify-start">
@@ -113,7 +113,7 @@
 
             {{-- Centered Editorial Wordmark (from SiteSetting) --}}
             <div class="flex justify-center">
-                <a href="{{ $homeUrl }}" class="flex flex-col items-center leading-none">
+                <a wire:navigate.hover href="{{ $homeUrl }}" class="flex flex-col items-center leading-none">
                     <span :class="(!scrolled && isHeroHeader) ? 'text-white' : 'text-ink'"
                         class="font-display text-2xl tracking-[0.22em] transition-colors sm:text-[27px] rtl:tracking-normal">
                         {{ $brandWordmark }}
@@ -156,23 +156,29 @@
                         <flux:icon name="moon" variant="mini" class="hidden size-4 dark:block" />
                     </flux:button>
                     <flux:menu>
-                        <flux:menu.item icon="sun" x-on:click="$flux.appearance = 'light'">{{ __('ui.theme.light') }}
+                        <flux:menu.item icon="sun"
+                            x-on:click="window.rihlahTransition ? window.rihlahTransition(() => { $flux.appearance = 'light' }) : ($flux.appearance = 'light')">
+                            {{ __('ui.theme.light') }}
                         </flux:menu.item>
-                        <flux:menu.item icon="moon" x-on:click="$flux.appearance = 'dark'">{{ __('ui.theme.dark') }}
+                        <flux:menu.item icon="moon"
+                            x-on:click="window.rihlahTransition ? window.rihlahTransition(() => { $flux.appearance = 'dark' }) : ($flux.appearance = 'dark')">
+                            {{ __('ui.theme.dark') }}
                         </flux:menu.item>
-                        <flux:menu.item icon="computer-desktop" x-on:click="$flux.appearance = 'system'">
-                            {{ __('ui.theme.system') }}</flux:menu.item>
+                        <flux:menu.item icon="computer-desktop"
+                            x-on:click="window.rihlahTransition ? window.rihlahTransition(() => { $flux.appearance = 'system' }) : ($flux.appearance = 'system')">
+                            {{ __('ui.theme.system') }}
+                        </flux:menu.item>
                     </flux:menu>
                 </flux:dropdown>
 
                 @auth
-                    <a href="{{ route($authTargetRoute, ['locale' => app()->getLocale()]) }}"
+                    <a wire:navigate.hover href="{{ route($authTargetRoute, ['locale' => app()->getLocale()]) }}"
                         :class="(!scrolled && isHeroHeader) ? 'text-white/85 hover:text-white' : 'text-ink/80 hover:text-ink'"
                         class="hidden text-[12px] font-medium transition-colors sm:inline-block">
                         {{ $authTargetLabel }}
                     </a>
                 @else
-                    <a href="{{ route('login', ['locale' => app()->getLocale()]) }}"
+                    <a wire:navigate.hover href="{{ route('login', ['locale' => app()->getLocale()]) }}"
                         :class="(!scrolled && isHeroHeader) ? 'text-white/85 hover:text-white' : 'text-ink/80 hover:text-ink'"
                         class="hidden text-[12px] font-medium transition-colors sm:inline-block">
                         {{ __('ui.nav.login') }}
@@ -181,14 +187,17 @@
 
                 <a href="{{ $homeUrl }}#konsultasi"
                     :class="(!scrolled && isHeroHeader) ? 'bg-white text-[#101318] hover:bg-white/90' : 'bg-primary text-primary-ink hover:opacity-90'"
-                    class="hidden items-center justify-center rounded-lg px-4 py-2 text-xs font-medium tracking-wide transition-all sm:inline-flex">
+                    class="hidden items-center justify-center rounded-lg px-4 py-2 text-xs font-medium tracking-wide transition-colors sm:inline-flex">
                     {{ __('ui.nav.cta') }}
                 </a>
             </div>
         </div>
 
         {{-- Mobile Drawer --}}
-        <div x-show="mobileOpen" x-cloak x-transition.opacity.duration.150ms
+        <div x-show="mobileOpen" x-cloak x-transition:enter="transition duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            x-transition:enter-start="opacity-0 -translate-y-2" x-transition:enter-end="opacity-100 translate-y-0"
+            x-transition:leave="transition duration-150 ease-in" x-transition:leave-start="opacity-100 translate-y-0"
+            x-transition:leave-end="opacity-0 -translate-y-2"
             class="border-t border-hairline bg-surface px-5 py-5 text-ink lg:hidden">
             <nav class="flex flex-col gap-3.5 text-sm font-medium text-ink">
                 <a @click="mobileOpen = false" href="{{ $homeUrl }}#destinasi">{{ __('ui.nav.destinations') }}</a>
@@ -196,10 +205,10 @@
                 <a @click="mobileOpen = false" href="{{ $homeUrl }}#simulasi">{{ __('ui.nav.simulation') }}</a>
                 <a @click="mobileOpen = false" href="{{ $homeUrl }}#alur">{{ __('ui.nav.how') }}</a>
                 @auth
-                    <a @click="mobileOpen = false"
+                    <a wire:navigate.hover @click="mobileOpen = false"
                         href="{{ route($authTargetRoute, ['locale' => app()->getLocale()]) }}">{{ $authTargetLabel }}</a>
                 @else
-                    <a @click="mobileOpen = false"
+                    <a wire:navigate.hover @click="mobileOpen = false"
                         href="{{ route('login', ['locale' => app()->getLocale()]) }}">{{ __('ui.nav.login') }}</a>
                 @endauth
                 <x-ui.button @click="mobileOpen = false" href="{{ $homeUrl }}#konsultasi" class="mt-2 w-full">
@@ -227,7 +236,8 @@
 
                 <div class="text-start">
                     <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
-                        {{ __('ui.footer.col_explore') }}</h3>
+                        {{ __('ui.footer.col_explore') }}
+                    </h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
                         <li><a href="{{ $homeUrl }}#destinasi"
                                 class="transition-colors hover:text-ink">{{ __('ui.nav.destinations') }}</a></li>
@@ -242,7 +252,8 @@
 
                 <div class="text-start">
                     <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
-                        {{ __('ui.footer.col_info') }}</h3>
+                        {{ __('ui.footer.col_info') }}
+                    </h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
                         @foreach (__('ui.footer.info_links') as $linkLabel)
                             <li><a href="{{ $homeUrl }}#konsultasi"
@@ -253,7 +264,8 @@
 
                 <div class="text-start">
                     <h3 class="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">
-                        {{ __('ui.footer.col_contact') }}</h3>
+                        {{ __('ui.footer.col_contact') }}
+                    </h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-ink-muted">
                         <li><span dir="ltr"
                                 class="inline-block font-mono text-xs">{{ $setting('contact_phone', '+62 800-0000-0000') }}</span>

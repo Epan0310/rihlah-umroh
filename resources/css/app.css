@@ -17,6 +17,8 @@
 }
 
 :root {
+    color-scheme: light;
+
     /* Quiet Luxury — Warm Linen & Obsidian Navy */
     --rihlah-canvas: #f4f1ec;
     --rihlah-surface: #faf8f5;
@@ -56,9 +58,15 @@
 
     --rihlah-sim-track: rgba(235, 229, 219, 0.16);
     --rihlah-sim-active: #d9cbb6;
+
+    /* Motion tokens */
+    --rihlah-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --rihlah-ease-in: cubic-bezier(0.4, 0, 1, 1);
 }
 
 .dark {
+    color-scheme: dark;
+
     /* Quiet Luxury — Deep Architectural Charcoal */
     --rihlah-canvas: #0b0f14;
     --rihlah-surface: #121820;
@@ -114,10 +122,102 @@
     --color-warm: var(--rihlah-accent-warm);
 }
 
-html,
-body {
-    background-color: var(--rihlah-canvas);
-    color: var(--rihlah-ink);
+@layer base {
+    html,
+    body {
+        background-color: var(--rihlah-canvas);
+        color: var(--rihlah-ink);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        text-rendering: optimizeLegibility;
+    }
+
+    body {
+        overflow-x: clip;
+    }
+
+    /* Tailwind v4 default cursor tombol adalah default; kembalikan jadi pointer */
+    button:not(:disabled),
+    [role="button"]:not([aria-disabled="true"]),
+    summary {
+        cursor: pointer;
+    }
+
+    /* Transisi ringan seragam untuk semua kontrol interaktif */
+    a,
+    button,
+    [role="button"],
+    input,
+    select,
+    textarea,
+    summary {
+        transition-property:
+            color, background-color, border-color, opacity, box-shadow,
+            transform;
+        transition-duration: 180ms;
+        transition-timing-function: var(--rihlah-ease-out);
+    }
+
+    /* Scrollbar tipis selaras tema light & dark */
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--rihlah-border-strong) transparent;
+    }
+
+    *::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    *::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    *::-webkit-scrollbar-thumb {
+        background-color: var(--rihlah-border-strong);
+        border-radius: 9999px;
+        border: 2px solid transparent;
+        background-clip: content-box;
+    }
+
+    *::-webkit-scrollbar-thumb:hover {
+        background-color: var(--rihlah-ink-soft);
+    }
+
+    ::selection {
+        background-color: var(--rihlah-accent-warm);
+        color: #faf8f5;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        html {
+            scroll-behavior: smooth;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        a,
+        button,
+        [role="button"],
+        input,
+        select,
+        textarea,
+        summary {
+            transition-duration: 0.01ms !important;
+        }
+    }
+
+    [id] {
+        scroll-margin-top: 5.5rem;
+    }
+}
+
+/* Matikan transisi CSS sesaat saat cross-fade tema agar snapshot View Transition tajam */
+html.rihlah-theme-switching,
+html.rihlah-theme-switching *,
+html.rihlah-theme-switching *::before,
+html.rihlah-theme-switching *::after {
+    transition: none !important;
 }
 
 .hero-backdrop-base {
@@ -133,10 +233,11 @@ html[dir="rtl"] .hero-scrim {
     transform: scaleX(-1);
 }
 
+/* Blur diturunkan dari 20px -> 12px agar scroll tetap ringan 60fps */
 .glass-panel {
     background-color: var(--rihlah-surface-glass);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border: 1px solid rgba(255, 255, 255, 0.55);
     box-shadow: 0 24px 60px -24px rgba(16, 25, 37, 0.24);
 }
@@ -158,6 +259,213 @@ html[lang="ar"] .font-display {
 .font-arabic-script {
     font-family: var(--font-arabic-script);
     line-height: 2.15;
+}
+
+/* === Smooth Motion Utilities (GPU-only: opacity + transform) === */
+@keyframes rihlahBackdropIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes rihlahBackdropOut {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
+@keyframes rihlahModalIn {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 14px, 0) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+
+@keyframes rihlahModalOut {
+    from {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: translate3d(0, 10px, 0) scale(0.985);
+    }
+}
+
+@keyframes rihlahPanelIn {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 8px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@keyframes rihlahHeroIn {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 12px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@keyframes rihlahPageOut {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
+@keyframes rihlahPageIn {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 6px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+/* Pakai backwards agar transform dilepas setelah selesai (tidak menjebak position: fixed) */
+.rihlah-backdrop-in {
+    animation: rihlahBackdropIn 180ms var(--rihlah-ease-out) backwards;
+}
+
+.rihlah-backdrop-out {
+    animation: rihlahBackdropOut 150ms var(--rihlah-ease-in) both;
+    pointer-events: none;
+}
+
+.rihlah-modal-in {
+    animation: rihlahModalIn 260ms var(--rihlah-ease-out) backwards;
+}
+
+.rihlah-modal-out {
+    animation: rihlahModalOut 150ms var(--rihlah-ease-in) both;
+}
+
+.rihlah-panel-in {
+    animation: rihlahPanelIn 240ms var(--rihlah-ease-out) backwards;
+}
+
+.rihlah-hero-in {
+    animation: rihlahHeroIn 520ms var(--rihlah-ease-out) backwards;
+}
+
+/* Efek angkat tipis untuk kartu paket / dashboard yang bisa diklik */
+.rihlah-card-lift {
+    transition:
+        transform 260ms var(--rihlah-ease-out),
+        border-color 220ms var(--rihlah-ease-out),
+        box-shadow 260ms var(--rihlah-ease-out);
+}
+
+.rihlah-card-lift:hover {
+    transform: translate3d(0, -2px, 0);
+    border-color: var(--rihlah-border-strong);
+    box-shadow: 0 18px 40px -24px rgba(16, 25, 37, 0.22);
+}
+
+.dark .rihlah-card-lift:hover {
+    box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.6);
+}
+
+/* Muncul bertahap (stagger) untuk grid kartu / daftar baris */
+.rihlah-stagger > * {
+    animation: rihlahPanelIn 320ms var(--rihlah-ease-out) backwards;
+}
+
+.rihlah-stagger > *:nth-child(2) {
+    animation-delay: 45ms;
+}
+.rihlah-stagger > *:nth-child(3) {
+    animation-delay: 90ms;
+}
+.rihlah-stagger > *:nth-child(4) {
+    animation-delay: 135ms;
+}
+.rihlah-stagger > *:nth-child(5) {
+    animation-delay: 180ms;
+}
+.rihlah-stagger > *:nth-child(6) {
+    animation-delay: 225ms;
+}
+.rihlah-stagger > *:nth-child(n + 7) {
+    animation-delay: 250ms;
+}
+
+/* Scroll reveal (aman: tetap tampil kalau JS belum dipasang) */
+html.rihlah-motion .rihlah-reveal {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+    transition:
+        opacity 480ms var(--rihlah-ease-out),
+        transform 480ms var(--rihlah-ease-out);
+}
+
+html.rihlah-motion .rihlah-reveal.is-visible {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+}
+
+/* Transisi halus saat pindah halaman (Landing <-> Paket <-> Dashboard) */
+@media (prefers-reduced-motion: no-preference) {
+    @view-transition {
+        navigation: auto;
+    }
+
+    html.rihlah-theme-switching::view-transition-old(root) {
+        animation: rihlahBackdropOut 180ms var(--rihlah-ease-out) both;
+    }
+
+    html.rihlah-theme-switching::view-transition-new(root) {
+        animation: rihlahBackdropIn 260ms var(--rihlah-ease-out) both;
+    }
+
+    ::view-transition-old(root) {
+        animation: rihlahPageOut 150ms var(--rihlah-ease-out) both;
+    }
+
+    ::view-transition-new(root) {
+        animation: rihlahPageIn 220ms var(--rihlah-ease-out) both;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rihlah-backdrop-in,
+    .rihlah-backdrop-out,
+    .rihlah-modal-in,
+    .rihlah-modal-out,
+    .rihlah-panel-in,
+    .rihlah-hero-in,
+    .rihlah-stagger > * {
+        animation: none;
+    }
+
+    .rihlah-card-lift,
+    html.rihlah-motion .rihlah-reveal {
+        transition: none;
+        transform: none;
+        opacity: 1;
+    }
 }
 
 [x-cloak] {

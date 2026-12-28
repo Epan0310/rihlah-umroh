@@ -47,7 +47,7 @@ new class extends Component {
 ?>
 
 <div class="space-y-8 text-start">
-    <div class="flex flex-col justify-between gap-4 border-b border-hairline pb-6 sm:flex-row sm:items-end">
+    <div class="rihlah-panel-in flex flex-col justify-between gap-4 border-b border-hairline pb-6 sm:flex-row sm:items-end">
         <div>
             <p class="text-[11px] font-medium uppercase tracking-[0.2em] text-warm rtl:tracking-normal">
                 Admin Console · {{ $user->role?->name }}
@@ -64,14 +64,14 @@ new class extends Component {
         @if ($canCatalog || $canBookings)
             <div class="flex flex-wrap gap-2.5">
                 @if ($canBookings && !$canCatalog)
-                    <x-ui.button href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}" size="sm">
+                    <x-ui.button wire:navigate.hover href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}" size="sm">
                         Verifikasi Pembayaran
                         @if ($stats['bookings_pending_verification'] > 0)
                             ({{ $stats['bookings_pending_verification'] }})
                         @endif
                     </x-ui.button>
                 @elseif ($canBookings)
-                    <x-ui.button href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}" variant="outline"
+                    <x-ui.button wire:navigate.hover href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}" variant="outline"
                         size="sm">
                         Verifikasi Pembayaran
                         @if ($stats['bookings_pending_verification'] > 0)
@@ -81,11 +81,11 @@ new class extends Component {
                 @endif
 
                 @if ($canCatalog)
-                    <x-ui.button href="{{ route('admin.homepage', ['locale' => app()->getLocale()]) }}" variant="outline"
+                    <x-ui.button wire:navigate.hover href="{{ route('admin.homepage', ['locale' => app()->getLocale()]) }}" variant="outline"
                         size="sm">
                         Atur Beranda
                     </x-ui.button>
-                    <x-ui.button href="{{ route('admin.packages', ['locale' => app()->getLocale()]) }}" size="sm">
+                    <x-ui.button wire:navigate.hover href="{{ route('admin.packages', ['locale' => app()->getLocale()]) }}" size="sm">
                         Kelola Paket
                     </x-ui.button>
                 @endif
@@ -95,7 +95,7 @@ new class extends Component {
 
     @if ($canBookings && $stats['bookings_pending_verification'] > 0)
         <div
-            class="flex flex-col items-start justify-between gap-3 rounded-xl border border-warm/45 bg-surface px-5 py-4 sm:flex-row sm:items-center">
+            class="rihlah-panel-in flex flex-col items-start justify-between gap-3 rounded-xl border border-warm/45 bg-surface px-5 py-4 sm:flex-row sm:items-center">
             <div class="space-y-0.5">
                 <p class="text-xs font-semibold uppercase tracking-[0.16em] text-warm">Perlu Tindakan</p>
                 <p class="text-sm text-ink">
@@ -103,14 +103,14 @@ new class extends Component {
                     sedang menunggu verifikasi Anda.
                 </p>
             </div>
-            <x-ui.button href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}" size="sm">
+            <x-ui.button wire:navigate.hover href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}" size="sm">
                 Buka Verifikasi
             </x-ui.button>
         </div>
     @endif
 
     {{-- Stat Cards --}}
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="rihlah-stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <x-ui.card>
             <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Paket Tayang</p>
             <p class="font-display mt-2 text-4xl text-ink">{{ $stats['packages_published'] }}<span
@@ -139,7 +139,7 @@ new class extends Component {
     </div>
 
     {{-- Secondary Row --}}
-    <div class="grid gap-5 lg:grid-cols-3">
+    <div class="rihlah-panel-in grid gap-5 lg:grid-cols-3">
         <x-ui.card class="lg:col-span-2">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h2 class="text-xs font-semibold uppercase tracking-[0.16em] text-ink">Akses Cepat Manajemen</h2>
@@ -153,15 +153,15 @@ new class extends Component {
 
             <div class="mt-5 grid gap-3 sm:grid-cols-2">
                 @if ($canCatalog)
-                    <a href="{{ route('admin.packages', ['locale' => app()->getLocale()]) }}"
-                        class="group rounded-lg border border-hairline bg-canvas p-4 transition-colors hover:border-hairline-strong">
+                    <a wire:navigate.hover href="{{ route('admin.packages', ['locale' => app()->getLocale()]) }}"
+                        class="rihlah-card-lift group rounded-lg border border-hairline bg-canvas p-4">
                         <p class="font-medium text-ink">Manajemen Paket Umrah</p>
                         <p class="mt-1 text-xs leading-relaxed text-ink-muted">Tambah atau ubah foto sampul, harga
                             Quad/Triple/Double, kuota, hotel, dan teks ID/EN/AR.</p>
                     </a>
 
-                    <a href="{{ route('admin.homepage', ['locale' => app()->getLocale()]) }}"
-                        class="group rounded-lg border border-hairline bg-canvas p-4 transition-colors hover:border-hairline-strong">
+                    <a wire:navigate.hover href="{{ route('admin.homepage', ['locale' => app()->getLocale()]) }}"
+                        class="rihlah-card-lift group rounded-lg border border-hairline bg-canvas p-4">
                         <p class="font-medium text-ink">Manajemen Beranda &amp; Situs</p>
                         <p class="mt-1 text-xs leading-relaxed text-ink-muted">Ganti foto hero, judul multi-bahasa, toggle
                             section, serta kontak dan disclaimer footer.</p>
@@ -169,8 +169,8 @@ new class extends Component {
                 @endif
 
                 @if ($canBookings)
-                    <a href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}"
-                        class="group rounded-lg border bg-canvas p-4 transition-colors hover:border-hairline-strong sm:col-span-2 {{ $stats['bookings_pending_verification'] > 0 ? 'border-warm/45' : 'border-hairline' }}">
+                    <a wire:navigate.hover href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}"
+                        class="rihlah-card-lift group rounded-lg border bg-canvas p-4 sm:col-span-2 {{ $stats['bookings_pending_verification'] > 0 ? 'border-warm/45' : 'border-hairline' }}">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <p class="font-medium text-ink">Booking &amp; Verifikasi Pembayaran</p>
                             <span class="font-mono text-xs text-warm" dir="ltr">
@@ -204,7 +204,7 @@ new class extends Component {
     </div>
 
     @if ($recentLogs->isNotEmpty())
-        <x-ui.card padding="p-0" class="overflow-hidden">
+        <x-ui.card padding="p-0" class="rihlah-reveal overflow-hidden">
             <div class="border-b border-hairline px-5 py-4">
                 <h2 class="text-xs font-semibold uppercase tracking-[0.16em] text-ink">Aktivitas Sistem Terbaru (Audit Log)
                 </h2>
@@ -222,7 +222,7 @@ new class extends Component {
                     </thead>
                     <tbody class="divide-y divide-hairline">
                         @foreach ($recentLogs as $log)
-                            <tr>
+                            <tr class="transition-colors hover:bg-surface-alt/40">
                                 <td class="px-5 py-3 font-mono text-ink">{{ $log->action }}</td>
                                 <td class="px-5 py-3 text-ink-muted">{{ $log->actor?->name ?? 'System' }}</td>
                                 <td class="px-5 py-3 font-mono text-warm">{{ $log->actor_role ?? '—' }}</td>

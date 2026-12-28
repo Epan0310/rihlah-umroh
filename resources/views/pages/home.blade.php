@@ -310,6 +310,8 @@ new class extends Component
                     <img
                         src="{{ $heroBg }}"
                         alt="{{ $title }}"
+                        fetchpriority="high"
+                        decoding="async"
                         class="absolute inset-0 h-full w-full scale-[1.01] object-cover object-center"
                     >
 
@@ -320,7 +322,7 @@ new class extends Component
 
                     {{-- Foreground Editorial Composition --}}
                     <div class="relative z-10 mx-auto flex w-full max-w-[1320px] flex-col justify-end px-5 pt-36 pb-10 sm:px-8 sm:pb-14">
-                        <div class="max-w-3xl space-y-6 text-start">
+                        <div class="rihlah-hero-in max-w-3xl space-y-6 text-start">
                             @if ($eyebrow)
                                 <p class="inline-flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.26em] text-[#e0c38c] rtl:tracking-normal">
                                     <span class="h-px w-8 bg-[#e0c38c]/75"></span>
@@ -355,7 +357,7 @@ new class extends Component
                         </div>
 
                         {{-- Minimal Bottom Rail: Stats & Frosted Preview Card --}}
-                        <div class="mt-14 flex flex-col gap-6 border-t border-white/15 pt-6 sm:flex-row sm:items-end sm:justify-between">
+                        <div class="rihlah-panel-in mt-14 flex flex-col gap-6 border-t border-white/15 pt-6 sm:flex-row sm:items-end sm:justify-between" style="animation-delay: 140ms;">
                             <div class="flex flex-wrap items-center gap-6 sm:gap-10">
                                 <div class="text-start">
                                     <p class="font-display text-3xl text-white sm:text-4xl">{{ $packages->count() }}</p>
@@ -381,6 +383,7 @@ new class extends Component
                                     <img
                                         src="{{ $heroThumb }}"
                                         alt="Haramain"
+                                        decoding="async"
                                         class="size-11 shrink-0 rounded-lg border border-white/20 object-cover"
                                     >
                                 @endif
@@ -405,7 +408,7 @@ new class extends Component
             @case('packages')
                 <section id="paket" wire:key="section-{{ $section->id }}" class="scroll-mt-24 border-t border-hairline py-20 sm:py-24">
                     <div class="mx-auto max-w-[1320px] px-5 sm:px-8">
-                        <div class="mb-12 flex flex-col justify-between gap-4 text-start md:flex-row md:items-end">
+                        <div class="rihlah-reveal mb-12 flex flex-col justify-between gap-4 text-start md:flex-row md:items-end">
                             <div class="max-w-2xl">
                                 @if ($eyebrow)
                                     <p class="text-[11px] font-medium uppercase tracking-[0.22em] text-warm rtl:tracking-normal">{{ $eyebrow }}</p>
@@ -424,11 +427,11 @@ new class extends Component
                         </div>
 
                         @if ($packages->isEmpty())
-                            <x-ui.card class="py-12 text-center text-sm text-ink-muted">
+                            <x-ui.card class="rihlah-reveal py-12 text-center text-sm text-ink-muted">
                                 {{ $t['no_packages'] }}
                             </x-ui.card>
                         @else
-                            <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                            <div class="rihlah-reveal grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                                 @foreach ($packages as $pkg)
                                     @php
                                         $tr = $pkg->translation($locale);
@@ -437,14 +440,16 @@ new class extends Component
                                     @endphp
                                     <article
                                         wire:key="pkg-{{ $pkg->id }}"
-                                        class="group flex h-full flex-col overflow-hidden rounded-2xl border border-hairline bg-surface transition-colors duration-200 hover:border-hairline-strong"
+                                        class="rihlah-card-lift group flex h-full flex-col overflow-hidden rounded-2xl border border-hairline bg-surface"
                                     >
-                                        <a href="{{ $detailUrl }}" class="relative block aspect-[4/3] w-full overflow-hidden bg-surface-alt">
+                                        <a wire:navigate.hover href="{{ $detailUrl }}" class="relative block aspect-[4/3] w-full overflow-hidden bg-surface-alt">
                                             @if ($pkg->coverImageUrl())
                                                 <img
                                                     src="{{ $pkg->coverImageUrl() }}"
                                                     alt="{{ $tr?->name ?? $pkg->slug }}"
-                                                    class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                                                    loading="lazy"
+                                                    decoding="async"
+                                                    class="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
                                                 >
                                             @endif
                                             <div class="absolute inset-x-3 top-3 flex items-center justify-between gap-2">
@@ -469,7 +474,7 @@ new class extends Component
                                                 </div>
 
                                                 <h3 class="font-display text-3xl leading-tight font-normal text-ink rtl:font-sans rtl:text-2xl rtl:font-semibold">
-                                                    <a href="{{ $detailUrl }}" class="transition-colors hover:text-warm">
+                                                    <a wire:navigate.hover href="{{ $detailUrl }}" class="transition-colors hover:text-warm">
                                                         {{ $tr?->name ?? $pkg->slug }}
                                                     </a>
                                                 </h3>
@@ -503,7 +508,7 @@ new class extends Component
                                                         {{ $pkg->formattedPrice() }}
                                                     </p>
                                                 </div>
-                                                <x-ui.button href="{{ $detailUrl }}" variant="outline" size="sm">
+                                                <x-ui.button wire:navigate.hover href="{{ $detailUrl }}" variant="outline" size="sm">
                                                     {{ $t['view_details'] }}
                                                 </x-ui.button>
                                             </div>
@@ -597,7 +602,7 @@ new class extends Component
 
                         <div class="grid items-center gap-12 lg:grid-cols-12">
                             {{-- Interactive SVG Canvas --}}
-                            <div class="flex flex-col items-center lg:col-span-6">
+                            <div class="rihlah-reveal flex flex-col items-center lg:col-span-6">
                                 <div class="relative w-full max-w-[420px] rounded-2xl border border-hairline bg-canvas p-6 sm:p-8">
                                     <svg viewBox="0 0 360 360" class="w-full" role="img" aria-label="Tawaf counter-clockwise diagram">
                                         {{-- Mataf Rings --}}
@@ -652,7 +657,7 @@ new class extends Component
                             </div>
 
                             {{-- Controls & Editorial Guidance --}}
-                            <div class="space-y-6 text-start lg:col-span-6">
+                            <div class="rihlah-reveal space-y-6 text-start lg:col-span-6">
                                 @if ($eyebrow)
                                     <p class="text-[11px] font-medium uppercase tracking-[0.22em] text-warm rtl:tracking-normal">{{ $eyebrow }}</p>
                                 @endif
@@ -675,7 +680,7 @@ new class extends Component
                                     </div>
 
                                     <div class="h-1.5 w-full overflow-hidden rounded-full bg-surface-alt">
-                                        <div class="h-full rounded-full bg-warm transition-all duration-150" :style="'width: ' + Math.min(100, (progress / 7) * 100) + '%'"></div>
+                                        <div class="h-full rounded-full bg-warm transition-[width] duration-150 ease-out" :style="'width: ' + Math.min(100, (progress / 7) * 100) + '%'"></div>
                                     </div>
 
                                     <p class="pt-1 text-sm leading-relaxed text-ink" x-text="activeNote"></p>
@@ -721,7 +726,7 @@ new class extends Component
                         class="mx-auto max-w-[1320px] px-5 sm:px-8"
                         x-data="{ cat: 'all' }"
                     >
-                        <div class="mb-10 flex flex-col justify-between gap-6 text-start md:flex-row md:items-end">
+                        <div class="rihlah-reveal mb-10 flex flex-col justify-between gap-6 text-start md:flex-row md:items-end">
                             <div class="max-w-2xl">
                                 @if ($eyebrow)
                                     <p class="text-[11px] font-medium uppercase tracking-[0.22em] text-warm rtl:tracking-normal">{{ $eyebrow }}</p>
@@ -759,11 +764,11 @@ new class extends Component
                         </div>
 
                         @if ($destinations->isEmpty())
-                            <x-ui.card class="py-10 text-center text-sm text-ink-muted">
+                            <x-ui.card class="rihlah-reveal py-10 text-center text-sm text-ink-muted">
                                 {{ $t['no_destinations'] }}
                             </x-ui.card>
                         @else
-                            <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                            <div class="rihlah-reveal grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
                                 @foreach ($destinations as $dest)
                                     @php
                                         $dtr = $dest->translation($locale);
@@ -771,15 +776,22 @@ new class extends Component
                                     <article
                                         wire:key="dest-{{ $dest->id }}"
                                         x-show="cat === 'all' || cat === '{{ $dest->category }}'"
-                                        x-transition.opacity.duration.200ms
-                                        class="group flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface transition-colors hover:border-hairline-strong"
+                                        x-transition:enter="transition duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                                        x-transition:enter-start="opacity-0 scale-[0.98]"
+                                        x-transition:enter-end="opacity-100 scale-100"
+                                        x-transition:leave="transition duration-150 ease-in"
+                                        x-transition:leave-start="opacity-100"
+                                        x-transition:leave-end="opacity-0"
+                                        class="rihlah-card-lift group flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface"
                                     >
                                         <div class="relative aspect-[4/5] w-full overflow-hidden bg-surface-alt">
                                             @if ($dest->imageUrl())
                                                 <img
                                                     src="{{ $dest->imageUrl() }}"
                                                     alt="{{ $dtr?->name ?? $dest->slug }}"
-                                                    class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                                                    loading="lazy"
+                                                    decoding="async"
+                                                    class="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]"
                                                 >
                                             @endif
                                             <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent"></div>
@@ -825,7 +837,7 @@ new class extends Component
                 @endphp
                 <section id="alur" wire:key="section-{{ $section->id }}" class="scroll-mt-24 border-t border-hairline bg-surface/50 py-20 sm:py-24">
                     <div class="mx-auto max-w-[1320px] px-5 sm:px-8">
-                        <div class="mb-12 max-w-2xl text-start">
+                        <div class="rihlah-reveal mb-12 max-w-2xl text-start">
                             @if ($eyebrow)
                                 <p class="text-[11px] font-medium uppercase tracking-[0.22em] text-warm rtl:tracking-normal">{{ $eyebrow }}</p>
                             @endif
@@ -837,9 +849,9 @@ new class extends Component
                             @endif
                         </div>
 
-                        <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                        <div class="rihlah-reveal grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
                             @foreach ($steps as $idx => $step)
-                                <div class="flex flex-col justify-between rounded-2xl border border-hairline bg-canvas p-6 text-start">
+                                <div class="rihlah-card-lift flex flex-col justify-between rounded-2xl border border-hairline bg-canvas p-6 text-start">
                                     <div>
                                         <span class="font-mono text-xs font-medium text-warm">
                                             {{ $step['num'] ?? sprintf('%02d', $idx + 1) }}
@@ -863,7 +875,7 @@ new class extends Component
                 <section id="konsultasi" wire:key="section-{{ $section->id }}" class="scroll-mt-24 border-t border-hairline py-20 sm:py-24">
                     <div class="mx-auto max-w-[1320px] px-5 sm:px-8">
                         <div class="grid items-start gap-12 lg:grid-cols-12">
-                            <div class="space-y-6 text-start lg:col-span-5">
+                            <div class="rihlah-reveal space-y-6 text-start lg:col-span-5">
                                 @if ($eyebrow)
                                     <p class="text-[11px] font-medium uppercase tracking-[0.22em] text-warm rtl:tracking-normal">{{ $eyebrow }}</p>
                                 @endif
@@ -896,7 +908,7 @@ new class extends Component
                                 </div>
                             </div>
 
-                            <div class="lg:col-span-7">
+                            <div class="rihlah-reveal lg:col-span-7">
                                 <x-ui.card class="space-y-6 p-6 text-start sm:p-8">
                                     <div class="space-y-2.5">
                                         <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-warm rtl:tracking-normal">

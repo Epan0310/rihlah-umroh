@@ -42,16 +42,17 @@
     @endphp
 
     {{-- Mobile Backdrop --}}
-    <div x-show="sidebarOpen" x-cloak x-transition.opacity @click="sidebarOpen = false"
-        class="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px] lg:hidden"></div>
+    <div x-show="sidebarOpen" x-cloak x-transition.opacity.duration.200ms @click="sidebarOpen = false"
+        class="fixed inset-0 z-40 bg-black/45 lg:hidden"></div>
 
     {{-- Sidebar --}}
     <aside
         :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full lg:translate-x-0 lg:rtl:translate-x-0'"
-        class="fixed inset-y-0 start-0 z-50 flex w-64 flex-col border-e border-hairline bg-surface transition-transform duration-200">
+        class="fixed inset-y-0 start-0 z-50 flex w-64 flex-col border-e border-hairline bg-surface transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
         {{-- Brand Header --}}
         <div class="flex h-16 items-center justify-between border-b border-hairline px-5">
-            <a href="{{ route('dashboard', ['locale' => $locale]) }}" class="flex flex-col leading-none">
+            <a wire:navigate.hover href="{{ route('dashboard', ['locale' => $locale]) }}" @click="sidebarOpen = false"
+                class="flex flex-col leading-none">
                 <span class="font-display text-2xl tracking-[0.2em] text-ink rtl:tracking-normal">RIHLAH</span>
                 <span
                     class="mt-0.5 text-[9px] font-medium uppercase tracking-[0.22em] text-ink-soft rtl:tracking-normal">
@@ -73,7 +74,8 @@
             <div>
                 <p class="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Utama</p>
                 <div class="space-y-0.5">
-                    <a href="{{ route('dashboard', ['locale' => $locale]) }}"
+                    <a wire:navigate.hover href="{{ route('dashboard', ['locale' => $locale]) }}"
+                        @click="sidebarOpen = false"
                         class="flex items-center gap-3 rounded-lg px-3 py-2 font-medium transition-colors {{ $currentRoute === 'dashboard' ? 'bg-primary text-primary-ink' : 'text-ink-muted hover:bg-surface-alt hover:text-ink' }}">
                         <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="1.6">
@@ -92,7 +94,8 @@
                     <p class="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Konten &amp;
                         Katalog</p>
                     <div class="space-y-0.5">
-                        <a href="{{ route('admin.homepage', ['locale' => $locale]) }}"
+                        <a wire:navigate.hover href="{{ route('admin.homepage', ['locale' => $locale]) }}"
+                            @click="sidebarOpen = false"
                             class="flex items-center gap-3 rounded-lg px-3 py-2 font-medium transition-colors {{ $currentRoute === 'admin.homepage' ? 'bg-primary text-primary-ink' : 'text-ink-muted hover:bg-surface-alt hover:text-ink' }}">
                             <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                 stroke-width="1.6">
@@ -102,7 +105,8 @@
                             <span>Manajemen Beranda</span>
                         </a>
 
-                        <a href="{{ route('admin.packages', ['locale' => $locale]) }}"
+                        <a wire:navigate.hover href="{{ route('admin.packages', ['locale' => $locale]) }}"
+                            @click="sidebarOpen = false"
                             class="flex items-center gap-3 rounded-lg px-3 py-2 font-medium transition-colors {{ $currentRoute === 'admin.packages' ? 'bg-primary text-primary-ink' : 'text-ink-muted hover:bg-surface-alt hover:text-ink' }}">
                             <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                 stroke-width="1.6">
@@ -112,7 +116,8 @@
                             <span>Paket Umrah</span>
                         </a>
 
-                        <a href="{{ route('admin.destinations', ['locale' => $locale]) }}"
+                        <a wire:navigate.hover href="{{ route('admin.destinations', ['locale' => $locale]) }}"
+                            @click="sidebarOpen = false"
                             class="flex items-center gap-3 rounded-lg px-3 py-2 font-medium transition-colors {{ $currentRoute === 'admin.destinations' ? 'bg-primary text-primary-ink' : 'text-ink-muted hover:bg-surface-alt hover:text-ink' }}">
                             <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                 stroke-width="1.6">
@@ -130,7 +135,8 @@
                 <p class="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Operasional</p>
                 <div class="space-y-0.5 text-ink-soft">
                     @if ($canBookings)
-                        <a href="{{ route('admin.bookings', ['locale' => $locale]) }}"
+                        <a wire:navigate.hover href="{{ route('admin.bookings', ['locale' => $locale]) }}"
+                            @click="sidebarOpen = false"
                             class="flex items-center justify-between gap-2 rounded-lg px-3 py-2 font-medium transition-colors {{ $currentRoute === 'admin.bookings' ? 'bg-primary text-primary-ink' : 'text-ink-muted hover:bg-surface-alt hover:text-ink' }}">
                             <span class="flex min-w-0 items-center gap-3">
                                 <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -240,7 +246,7 @@
     <div class="flex min-h-screen flex-col lg:ps-64">
         {{-- Sticky Topbar --}}
         <header
-            class="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-hairline bg-canvas/90 px-4 backdrop-blur-md sm:px-8">
+            class="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-hairline bg-canvas/95 px-4 backdrop-blur-sm sm:px-8">
             <div class="flex items-center gap-3">
                 <button type="button" @click="sidebarOpen = true"
                     class="inline-flex size-9 items-center justify-center rounded-lg border border-hairline text-ink lg:hidden"
@@ -280,10 +286,15 @@
                         <flux:icon name="moon" variant="mini" class="hidden size-4 dark:block" />
                     </flux:button>
                     <flux:menu>
-                        <flux:menu.item icon="sun" x-on:click="$flux.appearance = 'light'">Terang</flux:menu.item>
-                        <flux:menu.item icon="moon" x-on:click="$flux.appearance = 'dark'">Gelap</flux:menu.item>
-                        <flux:menu.item icon="computer-desktop" x-on:click="$flux.appearance = 'system'">Sistem
-                        </flux:menu.item>
+                        <flux:menu.item icon="sun"
+                            x-on:click="window.rihlahTransition ? window.rihlahTransition(() => { $flux.appearance = 'light' }) : ($flux.appearance = 'light')">
+                            Terang</flux:menu.item>
+                        <flux:menu.item icon="moon"
+                            x-on:click="window.rihlahTransition ? window.rihlahTransition(() => { $flux.appearance = 'dark' }) : ($flux.appearance = 'dark')">
+                            Gelap</flux:menu.item>
+                        <flux:menu.item icon="computer-desktop"
+                            x-on:click="window.rihlahTransition ? window.rihlahTransition(() => { $flux.appearance = 'system' }) : ($flux.appearance = 'system')">
+                            Sistem</flux:menu.item>
                     </flux:menu>
                 </flux:dropdown>
             </div>

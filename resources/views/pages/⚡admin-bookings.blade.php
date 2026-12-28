@@ -1409,9 +1409,18 @@ new class extends Component {
             $verifiedTravelDocsCount = $travelDocuments->where('status', 'verified')->count();
         @endphp
 
-        <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-xs sm:p-8"
-            wire:key="modal-bk-{{ $selectedBooking->id }}" x-data @keydown.escape.window="$wire.closeBooking()">
-            <div class="relative my-auto w-full max-w-4xl rounded-2xl border border-hairline bg-canvas shadow-2xl"
+        <div x-data="{
+                closing: false,
+                close() {
+                    if (this.closing) return;
+                    this.closing = true;
+                    setTimeout(() => $wire.closeBooking(), 160);
+                }
+            }" :class="closing ? 'rihlah-backdrop-out' : 'rihlah-backdrop-in'" @click.self="close()"
+            @keydown.escape.window="close()" wire:key="modal-bk-{{ $selectedBooking->id }}"
+            class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-black/65 p-4 sm:p-8">
+            <div :class="closing ? 'rihlah-modal-out' : 'rihlah-modal-in'"
+                class="relative my-auto w-full max-w-4xl rounded-2xl border border-hairline bg-canvas shadow-2xl"
                 @click.stop>
                 {{-- Modal Header --}}
                 <div
@@ -1655,6 +1664,11 @@ new class extends Component {
                                 </form>
                             @endif
                         </div>
+                    @endif
+
+                    {{-- Manifest Data Jamaah --}}
+                    @if ($selectedBookingId)
+                        <livewire:booking-manifest :booking-id="$selectedBookingId" :is-admin="true" :key="'admin-manifest-' . $selectedBookingId" />
                     @endif
 
                     {{-- Verifikasi Dokumen Keberangkatan --}}
@@ -1939,46 +1953,46 @@ new class extends Component {
                             {{-- Link Undangan Sekali Tampil (aman di HTTP lokal) --}}
                             @if ($hasFreshInviteLink)
                                 <div class="space-y-3 rounded-xl border border-warm/45 bg-canvas p-4 text-xs" x-data="{
-                                                                                        copiedKey: null,
-                                                                                        copyFailedKey: null,
-                                                                                        async copyText(val, key) {
-                                                                                            let ok = false;
-                                                                                            if (navigator.clipboard && window.isSecureContext) {
-                                                                                                try {
-                                                                                                    await navigator.clipboard.writeText(val);
-                                                                                                    ok = true;
-                                                                                                } catch (e) {
-                                                                                                    ok = false;
-                                                                                                }
-                                                                                            }
-                                                                                            if (!ok) {
-                                                                                                try {
-                                                                                                    const ta = document.createElement('textarea');
-                                                                                                    ta.value = val;
-                                                                                                    ta.setAttribute('readonly', '');
-                                                                                                    ta.style.position = 'fixed';
-                                                                                                    ta.style.left = '-9999px';
-                                                                                                    ta.style.opacity = '0';
-                                                                                                    document.body.appendChild(ta);
-                                                                                                    ta.select();
-                                                                                                    ta.setSelectionRange(0, val.length);
-                                                                                                    ok = document.execCommand('copy');
-                                                                                                    document.body.removeChild(ta);
-                                                                                                } catch (e) {
-                                                                                                    ok = false;
-                                                                                                }
-                                                                                            }
-                                                                                            const self = this;
-                                                                                            if (ok) {
-                                                                                                self.copiedKey = key;
-                                                                                                self.copyFailedKey = null;
-                                                                                                setTimeout(function () { if (self.copiedKey === key) self.copiedKey = null; }, 1800);
-                                                                                            } else {
-                                                                                                self.copyFailedKey = key;
-                                                                                                setTimeout(function () { if (self.copyFailedKey === key) self.copyFailedKey = null; }, 2200);
-                                                                                            }
-                                                                                        }
-                                                                                    }">
+                                                                                                                            copiedKey: null,
+                                                                                                                            copyFailedKey: null,
+                                                                                                                            async copyText(val, key) {
+                                                                                                                                let ok = false;
+                                                                                                                                if (navigator.clipboard && window.isSecureContext) {
+                                                                                                                                    try {
+                                                                                                                                        await navigator.clipboard.writeText(val);
+                                                                                                                                        ok = true;
+                                                                                                                                    } catch (e) {
+                                                                                                                                        ok = false;
+                                                                                                                                    }
+                                                                                                                                }
+                                                                                                                                if (!ok) {
+                                                                                                                                    try {
+                                                                                                                                        const ta = document.createElement('textarea');
+                                                                                                                                        ta.value = val;
+                                                                                                                                        ta.setAttribute('readonly', '');
+                                                                                                                                        ta.style.position = 'fixed';
+                                                                                                                                        ta.style.left = '-9999px';
+                                                                                                                                        ta.style.opacity = '0';
+                                                                                                                                        document.body.appendChild(ta);
+                                                                                                                                        ta.select();
+                                                                                                                                        ta.setSelectionRange(0, val.length);
+                                                                                                                                        ok = document.execCommand('copy');
+                                                                                                                                        document.body.removeChild(ta);
+                                                                                                                                    } catch (e) {
+                                                                                                                                        ok = false;
+                                                                                                                                    }
+                                                                                                                                }
+                                                                                                                                const self = this;
+                                                                                                                                if (ok) {
+                                                                                                                                    self.copiedKey = key;
+                                                                                                                                    self.copyFailedKey = null;
+                                                                                                                                    setTimeout(function () { if (self.copiedKey === key) self.copiedKey = null; }, 1800);
+                                                                                                                                } else {
+                                                                                                                                    self.copyFailedKey = key;
+                                                                                                                                    setTimeout(function () { if (self.copyFailedKey === key) self.copyFailedKey = null; }, 2200);
+                                                                                                                                }
+                                                                                                                            }
+                                                                                                                        }">
                                     <p class="font-semibold text-warm">
                                         Tautan aktivasi hanya ditampilkan sekali — segera salin atau kirim ke jamaah:
                                     </p>
