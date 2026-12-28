@@ -6,6 +6,7 @@ use App\Models\Invoice;
 use App\Models\SiteSetting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
@@ -529,7 +530,12 @@ new class extends Component {
                 'rejected_prev_inv' => 'Rejected Invoice',
                 'paid_eyebrow' => 'Payment Complete',
                 'paid_title' => 'Paid in Full',
-                'paid_body' => 'Thank you. Your booking is settled in full. Our concierge team will reach out with your private portal invite.',
+                'paid_body' => 'Thank you. Your booking is settled in full. Our concierge team will send your Pilgrim Portal activation link via WhatsApp or email to upload travel documents.',
+                'paid_body_linked_owner' => 'Thank you. Your booking is settled in full. Open your Pilgrim Portal to review your schedule and upload travel documents.',
+                'paid_body_linked_guest' => 'Thank you. Your booking is settled in full. This booking is already connected to your Pilgrim Portal — sign in to review your schedule and upload travel documents.',
+                'paid_body_linked_info' => 'Thank you. Your booking is settled in full and linked to a Pilgrim Portal account.',
+                'open_portal' => 'Open Pilgrim Portal',
+                'login_portal' => 'Sign In to Portal',
                 'cancelled_eyebrow' => 'Booking Cancelled',
                 'cancelled_title' => 'This Booking Was Cancelled',
                 'cancelled_body' => 'Any held seats have been returned to availability. Return to the program page to make a new booking.',
@@ -621,7 +627,12 @@ new class extends Component {
                 'rejected_prev_inv' => 'الفاتورة المرفوضة',
                 'paid_eyebrow' => 'مكتمل السداد',
                 'paid_title' => 'تم الدفع بالكامل',
-                'paid_body' => 'شكراً لك. تم تأكيد سداد الحجز بالكامل وسيتواصل معك فريقنا لدعوة البوابة الخاصة.',
+                'paid_body' => 'شكراً لك. تم تأكيد سداد الحجز بالكامل. سيرسل لك فريقنا رابط تفعيل بوابة المعتمر عبر واتساب أو البريد الإلكتروني لرفع مستندات السفر.',
+                'paid_body_linked_owner' => 'شكراً لك. تم تأكيد سداد الحجز بالكامل. افتح بوابة المعتمر للاطلاع على جدول رحلتك ورفع مستندات السفر.',
+                'paid_body_linked_guest' => 'شكراً لك. تم تأكيد سداد الحجز بالكامل. هذا الحجز مرتبط بالفعل ببوابة المعتمر — سجّل الدخول للاطلاع على التفاصيل ورفع مستندات السفر.',
+                'paid_body_linked_info' => 'شكراً لك. تم تأكيد سداد الحجز بالكامل وهو مرتبط بالفعل بحساب بوابة المعتمر.',
+                'open_portal' => 'فتح بوابة المعتمر',
+                'login_portal' => 'تسجيل الدخول إلى البوابة',
                 'cancelled_eyebrow' => 'تم الإلغاء',
                 'cancelled_title' => 'تم إلغاء هذا الحجز',
                 'cancelled_body' => 'أُعيدت المقاعد المحجوزة إلى السعة المتاحة. يمكنك إنشاء حجز جديد من صفحة البرنامج.',
@@ -713,7 +724,12 @@ new class extends Component {
                 'rejected_prev_inv' => 'Invoice Ditolak',
                 'paid_eyebrow' => 'Pembayaran Selesai',
                 'paid_title' => 'Pembayaran Lunas',
-                'paid_body' => 'Terima kasih. Seluruh tagihan sudah terverifikasi lunas. Tim concierge akan mengirimkan undangan Portal Jamaah untuk upload dokumen.',
+                'paid_body' => 'Terima kasih. Seluruh tagihan sudah terverifikasi lunas. Tim concierge akan mengirimkan link aktivasi Portal Jamaah melalui WhatsApp atau email untuk upload dokumen keberangkatan.',
+                'paid_body_linked_owner' => 'Terima kasih. Seluruh tagihan sudah terverifikasi lunas. Buka Portal Jamaah untuk memantau jadwal dan mengunggah dokumen keberangkatan Anda.',
+                'paid_body_linked_guest' => 'Terima kasih. Seluruh tagihan sudah terverifikasi lunas. Booking ini sudah terhubung dengan Portal Jamaah — silakan masuk untuk melihat jadwal dan mengunggah dokumen keberangkatan.',
+                'paid_body_linked_info' => 'Terima kasih. Seluruh tagihan sudah terverifikasi lunas dan booking ini sudah terhubung dengan akun Portal Jamaah.',
+                'open_portal' => 'Buka Portal Jamaah',
+                'login_portal' => 'Login ke Portal Jamaah',
                 'cancelled_eyebrow' => 'Booking Dibatalkan',
                 'cancelled_title' => 'Pemesanan Ini Telah Dibatalkan',
                 'cancelled_body' => 'Kuota kursi sementara telah dikembalikan. Silakan kembali ke halaman detail paket bila ingin membuat pemesanan baru.',
@@ -806,6 +822,25 @@ new class extends Component {
         $t = $this->labels($locale, $dpPercent);
         $pendingMeta = $pendingInvoice ? $this->parseGatewayRef($pendingInvoice->gateway_reference) : null;
 
+        $viewer = auth()->user();
+        $hasPortalAccount = $booking->user_id !== null;
+        $isOwnerLoggedIn = $viewer
+            && (int) $viewer->id === (int) $booking->user_id
+            && $viewer->hasRole('jamaah');
+        $isStaffViewer = $viewer
+            && ! $isOwnerLoggedIn
+            && $viewer->hasRole(['admin', 'sales']);
+
+        $portalUrl = Route::has('portal')
+            ? route('portal', ['locale' => $locale])
+            : (Route::has('portal.index')
+                ? route('portal.index', ['locale' => $locale])
+                : url("/{$locale}/portal"));
+
+        $loginUrl = Route::has('login')
+            ? route('login', ['locale' => $locale])
+            : url("/{$locale}/login");
+
         return $this->view([
             'locale' => $locale,
             't' => $t,
@@ -834,6 +869,11 @@ new class extends Component {
             'bankAccountHolder' => $settings['bank_account_holder'],
             'contactPhoneOffice' => $settings['contact_phone'],
             'contactEmailOffice' => $settings['contact_email'],
+            'hasPortalAccount' => $hasPortalAccount,
+            'isOwnerLoggedIn' => $isOwnerLoggedIn,
+            'isStaffViewer' => $isStaffViewer,
+            'portalUrl' => $portalUrl,
+            'loginUrl' => $loginUrl,
         ])->layout('layouts.app')->title($t['title'] . ' — ' . $booking->booking_code . ' · ' . $settings['brand_wordmark']);
     }
 };
@@ -897,10 +937,29 @@ new class extends Component {
                 @if ($isPaid)
                     {{-- STATE: LUNAS --}}
                     <x-ui.card class="space-y-4 p-6 sm:p-8">
-                        <p class="text-[11px] font-medium uppercase tracking-[0.2em] text-warm">{{ $t['paid_eyebrow'] }}</p>
+                        <p class="text-[11px] font-medium uppercase tracking-[0.2em] text-warm rtl:tracking-normal">{{ $t['paid_eyebrow'] }}</p>
                         <h2 class="font-display text-3xl text-ink rtl:font-sans rtl:text-2xl rtl:font-semibold">{{ $t['paid_title'] }}</h2>
-                        <p class="text-sm leading-relaxed text-ink-muted">{{ $t['paid_body'] }}</p>
-                        <div class="pt-2">
+                        <p class="text-sm leading-relaxed text-ink-muted">
+                            @if ($hasPortalAccount && $isOwnerLoggedIn)
+                                {{ $t['paid_body_linked_owner'] }}
+                            @elseif ($hasPortalAccount && $isStaffViewer)
+                                {{ $t['paid_body_linked_info'] }}
+                            @elseif ($hasPortalAccount)
+                                {{ $t['paid_body_linked_guest'] }}
+                            @else
+                                {{ $t['paid_body'] }}
+                            @endif
+                        </p>
+                        <div class="flex flex-wrap items-center gap-2.5 pt-2">
+                            @if ($hasPortalAccount && $isOwnerLoggedIn)
+                                <x-ui.button href="{{ $portalUrl }}" size="sm">
+                                    {{ $t['open_portal'] }}
+                                </x-ui.button>
+                            @elseif ($hasPortalAccount && ! $isStaffViewer)
+                                <x-ui.button href="{{ $loginUrl }}" size="sm">
+                                    {{ $t['login_portal'] }}
+                                </x-ui.button>
+                            @endif
                             <x-ui.button href="{{ route('home', ['locale' => $locale]) }}#paket" variant="outline" size="sm">
                                 {{ $t['back_home'] }}
                             </x-ui.button>
