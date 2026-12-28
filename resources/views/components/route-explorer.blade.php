@@ -1096,11 +1096,8 @@
 
         <script type="application/json" id="{{ $uid }}-data">{!! $payloadJson !!}</script>
 
-        <section
-            wire:ignore
-            x-data="window.rihlahRouteExplorer('{{ $uid }}-data')"
-            class="border-t border-hairline bg-canvas py-14 sm:py-20"
-        >
+        <section wire:ignore x-data="window.rihlahRouteExplorer('{{ $uid }}-data')"
+            class="border-t border-hairline bg-canvas py-14 sm:py-20">
             <div class="mx-auto max-w-[1320px] px-5 sm:px-8">
                 {{-- HEADER --}}
                 <div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
@@ -1108,7 +1105,8 @@
                         <p class="text-[11px] font-medium uppercase tracking-[0.22em] text-warm rtl:tracking-normal">
                             {{ $ui['eyebrow'] }}
                         </p>
-                        <h2 class="font-display text-4xl font-normal text-ink sm:text-5xl rtl:font-sans rtl:text-3xl rtl:font-semibold">
+                        <h2
+                            class="font-display text-4xl font-normal text-ink sm:text-5xl rtl:font-sans rtl:text-3xl rtl:font-semibold">
                             {{ $ui['title'] }}
                         </h2>
                         <p class="text-sm leading-relaxed text-ink-muted sm:text-[15px]">
@@ -1131,7 +1129,8 @@
                             </span>
                         @endif
                         @if (!empty($allAirports))
-                            <span class="rounded-full border border-warm/40 px-3 py-1.5 font-mono text-warm" style="background: rgba(224,195,140,0.12);" dir="ltr">
+                            <span class="rounded-full border border-warm/40 px-3 py-1.5 font-mono text-warm"
+                                style="background: rgba(224,195,140,0.12);" dir="ltr">
                                 {{ implode(' · ', $allAirports) }}
                             </span>
                         @endif
@@ -1140,29 +1139,19 @@
 
                 {{-- DAY TABS --}}
                 <div class="rihlah-scroll-thin mt-8 flex items-center gap-2 overflow-x-auto pb-2">
-                    <button
-                        type="button"
-                        @click="selectDay('all')"
+                    <button type="button" @click="selectDay('all')"
                         :class="selectedDay === 'all' ? 'border-primary bg-primary text-primary-ink' : 'border-hairline bg-surface text-ink-muted hover:border-hairline-strong hover:text-ink'"
-                        class="shrink-0 rounded-full border px-4 py-2 text-xs font-medium transition-colors"
-                    >
+                        class="shrink-0 rounded-full border px-4 py-2 text-xs font-medium transition-colors">
                         {{ $ui['all_routes'] }}
                     </button>
 
                     <template x-for="day in days" :key="day.day_number">
-                        <button
-                            type="button"
-                            @click="selectDay(day.day_number)"
+                        <button type="button" @click="selectDay(day.day_number)"
                             :class="Number(selectedDay) === Number(day.day_number) ? 'border-primary bg-primary text-primary-ink' : 'border-hairline bg-surface text-ink-muted hover:border-hairline-strong hover:text-ink'"
-                            class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors"
-                        >
+                            class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors">
                             <span class="font-mono" x-text="`{{ $ui['day'] }} ${day.day_number}`"></span>
-                            <span
-                                x-show="day.has_miqat"
-                                class="size-1.5 rounded-full"
-                                style="background:#e0c38c;"
-                                title="{{ $ui['miqat_badge'] }}"
-                            ></span>
+                            <span x-show="day.has_miqat" class="size-1.5 rounded-full" style="background:#e0c38c;"
+                                title="{{ $ui['miqat_badge'] }}"></span>
                         </button>
                     </template>
                 </div>
@@ -1172,87 +1161,68 @@
                     {{-- MAP PANE --}}
                     <div class="lg:sticky lg:top-24 lg:col-span-7">
                         <div class="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-sm">
-                            <div
-                                class="rihlah-route-map rihlah-map-box relative w-full"
-                                :class="{
-                                    'is-satellite': mapStyle === 'satellite',
-                                    'is-dark-street': mapStyle === 'street' && isDark
-                                }"
-                            >
-                                <div
-                                    x-ref="mapCanvas"
-                                    dir="ltr"
-                                    style="width:100%;height:100%;"
-                                    x-show="hasCoords && !mapError"
-                                ></div>
+                            <div class="rihlah-route-map rihlah-map-box relative w-full" :class="{
+                                        'is-satellite': mapStyle === 'satellite',
+                                        'is-dark-street': mapStyle === 'street' && isDark
+                                    }">
+                                <div x-ref="mapCanvas" dir="ltr" style="width:100%;height:100%;"
+                                    x-show="hasCoords && !mapError"></div>
 
                                 {{-- LOADING OVERLAY --}}
-                                <div
-                                    x-show="mapLoading"
-                                    x-cloak
-                                    class="absolute inset-0 z-20 flex items-center justify-center bg-surface/90 text-xs text-ink-muted backdrop-blur-sm"
-                                >
+                                <div x-show="mapLoading" x-cloak
+                                    class="absolute inset-0 z-20 flex items-center justify-center bg-surface/90 text-xs text-ink-muted backdrop-blur-sm">
                                     {{ $ui['map_loading'] }}
                                 </div>
 
                                 {{-- ERROR / NO-COORDS FALLBACK --}}
-                                <div
-                                    x-show="!hasCoords || mapError"
-                                    x-cloak
-                                    class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-surface px-8 text-center"
-                                >
-                                    <p class="text-sm font-medium text-ink" x-text="mapError ? ui.map_error : ui.no_coords"></p>
+                                <div x-show="!hasCoords || mapError" x-cloak
+                                    class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-surface px-8 text-center">
+                                    <p class="text-sm font-medium text-ink" x-text="mapError ? ui.map_error : ui.no_coords">
+                                    </p>
                                 </div>
 
                                 {{-- MAP STYLE SWITCHER (TOP-LEFT, TIDAK TABRAKAN DENGAN ZOOM DI KANAN ATAS) --}}
-                                <div
-                                    x-show="hasCoords && !mapError"
+                                <div x-show="hasCoords && !mapError"
                                     class="absolute top-3 left-3 inline-flex overflow-hidden rounded-lg border border-black/15 bg-white/95 p-0.5 text-[11px] font-medium shadow-md backdrop-blur-md"
-                                    style="z-index: 400;"
-                                >
-                                    <button
-                                        type="button"
-                                        @click="setMapStyle('street')"
+                                    style="z-index: 400;">
+                                    <button type="button" @click="setMapStyle('street')"
                                         :style="mapStyle === 'street' ? 'background:#101925;color:#e0c38c;' : 'color:#334155;'"
-                                        class="rounded-md px-2.5 py-1 transition-colors"
-                                    >
+                                        class="rounded-md px-2.5 py-1 transition-colors">
                                         {{ $ui['style_street'] }}
                                     </button>
-                                    <button
-                                        type="button"
-                                        @click="setMapStyle('satellite')"
+                                    <button type="button" @click="setMapStyle('satellite')"
                                         :style="mapStyle === 'satellite' ? 'background:#101925;color:#e0c38c;' : 'color:#334155;'"
-                                        class="rounded-md px-2.5 py-1 transition-colors"
-                                    >
+                                        class="rounded-md px-2.5 py-1 transition-colors">
                                         {{ $ui['style_satellite'] }}
                                     </button>
                                 </div>
                             </div>
 
                             {{-- FOOTER STRIP DI LUAR PETA: STATUS + LEGENDA + RESET --}}
-                            <div class="flex flex-col gap-3 border-t border-hairline bg-surface px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+                            <div
+                                class="flex flex-col gap-3 border-t border-hairline bg-surface px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
                                 <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-ink-muted">
-                                    <span class="rounded bg-canvas px-2 py-0.5 font-mono text-[10px] font-semibold text-ink" dir="ltr" x-text="activeLabel"></span>
+                                    <span class="rounded bg-canvas px-2 py-0.5 font-mono text-[10px] font-semibold text-ink"
+                                        dir="ltr" x-text="activeLabel"></span>
                                     <span class="inline-flex items-center gap-1.5">
-                                        <span class="inline-block h-0 w-4 border-t-2 border-dashed" style="border-color:#c9a66b;"></span>
+                                        <span class="inline-block h-0 w-4 border-t-2 border-dashed"
+                                            style="border-color:#c9a66b;"></span>
                                         <span>{{ $ui['legend_flight'] }}</span>
                                     </span>
                                     <span class="inline-flex items-center gap-1.5">
-                                        <span class="inline-block h-[3px] w-4 rounded-full" style="background:#c9a66b;outline:1px solid #101925;"></span>
+                                        <span class="inline-block h-[3px] w-4 rounded-full"
+                                            style="background:#c9a66b;outline:1px solid #101925;"></span>
                                         <span>{{ $ui['legend_ground'] }}</span>
                                     </span>
                                     <span class="inline-flex items-center gap-1.5">
-                                        <span class="inline-block size-2.5 rounded-full" style="background:#e0c38c;border:1.5px solid #101925;"></span>
+                                        <span class="inline-block size-2.5 rounded-full"
+                                            style="background:#e0c38c;border:1.5px solid #101925;"></span>
                                         <span>{{ $ui['legend_miqat'] }}</span>
                                     </span>
                                 </div>
 
-                                <button
-                                    type="button"
-                                    x-show="hasCoords && !mapError"
-                                    @click="fitCurrentBounds(true)"
-                                    class="shrink-0 self-start rounded-lg border border-hairline-strong bg-canvas px-3 py-1.5 text-[11px] font-medium text-ink transition-colors hover:border-warm hover:text-warm sm:self-auto"
-                                >
+                                <button type="button" x-show="hasCoords && !mapError" @click="fitCurrentBounds(true)"
+                                    class="shrink-0 self-start rounded-lg border border-hairline-strong bg-canvas px-3 py-1.5 text-[11px] font-medium text-ink transition-colors hover:border-warm hover:text-warm sm:self-auto">
                                     {{ $ui['zoom_reset'] }}
                                 </button>
                             </div>
@@ -1262,34 +1232,32 @@
                     {{-- RUNDOWN PANE --}}
                     <div class="text-start lg:col-span-5">
                         {{-- ALL DAYS OVERVIEW --}}
-                        <div x-show="selectedDay === 'all'" class="rihlah-scroll-thin space-y-3 lg:max-h-[598px] lg:overflow-y-auto lg:pe-1">
+                        <div x-show="selectedDay === 'all'"
+                            class="rihlah-scroll-thin space-y-3 lg:max-h-[598px] lg:overflow-y-auto lg:pe-1">
                             <template x-for="day in days" :key="`overview-${day.day_number}`">
-                                <button
-                                    type="button"
-                                    @click="selectDay(day.day_number)"
-                                    class="group flex w-full flex-col gap-2 rounded-2xl border border-hairline bg-surface p-5 text-start transition-colors hover:border-warm/60"
-                                >
+                                <button type="button" @click="selectDay(day.day_number)"
+                                    class="group flex w-full flex-col gap-2 rounded-2xl border border-hairline bg-surface p-5 text-start transition-colors hover:border-warm/60">
                                     <div class="flex w-full items-center justify-between gap-2">
                                         <div class="flex flex-wrap items-center gap-2">
-                                            <span class="font-mono text-xs font-semibold text-warm" x-text="`{{ $ui['day'] }} ${day.day_number}`"></span>
-                                            <span x-show="day.city" class="text-[11px] uppercase tracking-wider text-ink-soft" x-text="day.city"></span>
+                                            <span class="font-mono text-xs font-semibold text-warm"
+                                                x-text="`{{ $ui['day'] }} ${day.day_number}`"></span>
+                                            <span x-show="day.city"
+                                                class="text-[11px] uppercase tracking-wider text-ink-soft"
+                                                x-text="day.city"></span>
                                         </div>
                                         <div class="flex items-center gap-1.5">
-                                            <span
-                                                x-show="day.has_miqat"
-                                                class="rihlah-miqat-pill rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider"
-                                            >
+                                            <span x-show="day.has_miqat"
+                                                class="rihlah-miqat-pill rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider">
                                                 {{ $ui['miqat_badge'] }}
                                             </span>
-                                            <span
-                                                x-show="day.stops.length > 0"
-                                                class="font-mono text-[10px] text-ink-soft"
-                                                x-text="`${day.stops.length} {{ $ui['stops_unit'] }}`"
-                                            ></span>
+                                            <span x-show="day.stops.length > 0" class="font-mono text-[10px] text-ink-soft"
+                                                x-text="`${day.stops.length} {{ $ui['stops_unit'] }}`"></span>
                                         </div>
                                     </div>
-                                    <p class="text-sm font-medium text-ink transition-colors group-hover:text-warm" x-text="day.title"></p>
-                                    <p x-show="day.body" class="line-clamp-2 text-xs leading-relaxed text-ink-muted" x-text="day.body"></p>
+                                    <p class="text-sm font-medium text-ink transition-colors group-hover:text-warm"
+                                        x-text="day.title"></p>
+                                    <p x-show="day.body" class="line-clamp-2 text-xs leading-relaxed text-ink-muted"
+                                        x-text="day.body"></p>
                                 </button>
                             </template>
                         </div>
@@ -1301,81 +1269,75 @@
                                     {{-- DAY NAV --}}
                                     <div class="flex items-center justify-between gap-2 border-b border-hairline pb-4">
                                         <div>
-                                            <p class="font-mono text-xs font-semibold text-warm" x-text="`{{ $ui['day'] }} ${currentDay.day_number}${currentDay.city ? ' · ' + currentDay.city : ''}`"></p>
+                                            <p class="font-mono text-xs font-semibold text-warm"
+                                                x-text="`{{ $ui['day'] }} ${currentDay.day_number}${currentDay.city ? ' · ' + currentDay.city : ''}`">
+                                            </p>
                                             <h3 class="mt-1 text-lg font-medium text-ink" x-text="currentDay.title"></h3>
                                         </div>
                                         <div class="flex shrink-0 items-center gap-1.5">
-                                            <button
-                                                type="button"
-                                                @click="stepDay(-1)"
-                                                :disabled="currentDayIndex <= 0"
+                                            <button type="button" @click="stepDay(-1)" :disabled="currentDayIndex <= 0"
                                                 aria-label="{{ $ui['prev_day'] }}"
-                                                class="inline-flex size-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink transition-colors hover:border-hairline-strong disabled:cursor-not-allowed disabled:opacity-35"
-                                            >
-                                                <svg class="size-4 rtl:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+                                                class="inline-flex size-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink transition-colors hover:border-hairline-strong disabled:cursor-not-allowed disabled:opacity-35">
+                                                <svg class="size-4 rtl:rotate-180" viewBox="0 0 24 24" fill="none"
+                                                    stroke="currentColor" stroke-width="1.8">
+                                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                                        d="M15 19l-7-7 7-7" />
                                                 </svg>
                                             </button>
-                                            <button
-                                                type="button"
-                                                @click="stepDay(1)"
+                                            <button type="button" @click="stepDay(1)"
                                                 :disabled="currentDayIndex >= days.length - 1"
                                                 aria-label="{{ $ui['next_day'] }}"
-                                                class="inline-flex size-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink transition-colors hover:border-hairline-strong disabled:cursor-not-allowed disabled:opacity-35"
-                                            >
-                                                <svg class="size-4 rtl:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+                                                class="inline-flex size-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink transition-colors hover:border-hairline-strong disabled:cursor-not-allowed disabled:opacity-35">
+                                                <svg class="size-4 rtl:rotate-180" viewBox="0 0 24 24" fill="none"
+                                                    stroke="currentColor" stroke-width="1.8">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
                                                 </svg>
                                             </button>
                                         </div>
                                     </div>
 
-                                    <p x-show="currentDay.body" class="text-sm leading-relaxed text-ink-muted" x-text="currentDay.body"></p>
+                                    <p x-show="currentDay.body" class="text-sm leading-relaxed text-ink-muted"
+                                        x-text="currentDay.body"></p>
 
                                     {{-- HOTEL / MEALS --}}
                                     <div x-show="currentDay.hotel || currentDay.meals" class="flex flex-wrap gap-2 text-xs">
-                                        <span x-show="currentDay.hotel" class="rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-ink-muted">
+                                        <span x-show="currentDay.hotel"
+                                            class="rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-ink-muted">
                                             <strong class="font-medium text-ink">{{ $ui['hotel'] }}:</strong>
                                             <span x-text="currentDay.hotel"></span>
                                         </span>
-                                        <span x-show="currentDay.meals" class="rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-ink-muted">
+                                        <span x-show="currentDay.meals"
+                                            class="rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-ink-muted">
                                             <strong class="font-medium text-ink">{{ $ui['meals'] }}:</strong>
                                             <span x-text="currentDay.meals"></span>
                                         </span>
                                     </div>
 
                                     {{-- WORSHIP GUIDE ACCORDION --}}
-                                    <div
-                                        x-show="currentDay.worship_guides.length > 0"
+                                    <div x-show="currentDay.worship_guides.length > 0"
                                         class="overflow-hidden rounded-xl border border-warm/40"
-                                        style="background: rgba(224,195,140,0.08);"
-                                    >
-                                        <button
-                                            type="button"
-                                            @click="worshipOpen = !worshipOpen"
-                                            class="flex w-full items-center justify-between gap-2 px-4 py-3 text-start text-xs font-semibold text-warm"
-                                        >
+                                        style="background: rgba(224,195,140,0.08);">
+                                        <button type="button" @click="worshipOpen = !worshipOpen"
+                                            class="flex w-full items-center justify-between gap-2 px-4 py-3 text-start text-xs font-semibold text-warm">
                                             <span class="inline-flex items-center gap-2">
-                                                <span class="inline-block size-2 rounded-full" style="background:#e0c38c;"></span>
+                                                <span class="inline-block size-2 rounded-full"
+                                                    style="background:#e0c38c;"></span>
                                                 <span>{{ $ui['worship_guide'] }}</span>
-                                                <span x-show="currentDay.has_miqat" class="rounded-full px-2 py-0.5 text-[9px] uppercase tracking-wider" style="background:#e0c38c;color:#101318;">
+                                                <span x-show="currentDay.has_miqat"
+                                                    class="rounded-full px-2 py-0.5 text-[9px] uppercase tracking-wider"
+                                                    style="background:#e0c38c;color:#101318;">
                                                     {{ $ui['miqat_badge'] }}
                                                 </span>
                                             </span>
-                                            <svg
-                                                class="size-4 transition-transform"
-                                                :class="{ 'rotate-180': worshipOpen }"
-                                                viewBox="0 0 24 24"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                stroke-width="2"
-                                            >
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                                            <svg class="size-4 transition-transform" :class="{ 'rotate-180': worshipOpen }"
+                                                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
                                             </svg>
                                         </button>
                                         <div x-show="worshipOpen" x-collapse class="border-t border-warm/25 px-4 py-3">
                                             <ul class="space-y-2 text-xs leading-relaxed text-ink-muted">
-                                                <template x-for="(guide, gIdx) in currentDay.worship_guides" :key="`g-${gIdx}`">
+                                                <template x-for="(guide, gIdx) in currentDay.worship_guides"
+                                                    :key="`g-${gIdx}`">
                                                     <li class="flex items-start gap-2">
                                                         <span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-warm"></span>
                                                         <span x-text="guide"></span>
@@ -1391,46 +1353,43 @@
                                             <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-soft">
                                                 {{ $ui['stops_heading'] }}
                                             </p>
-                                            <p x-show="hasCoords && currentDay.stops.length > 0" class="text-[10px] text-ink-soft">
+                                            <p x-show="hasCoords && currentDay.stops.length > 0"
+                                                class="text-[10px] text-ink-soft">
                                                 {{ $ui['click_hint'] }}
                                             </p>
                                         </div>
 
-                                        <p x-show="currentDay.stops.length === 0" class="rounded-xl border border-hairline bg-canvas p-4 text-xs text-ink-soft">
+                                        <p x-show="currentDay.stops.length === 0"
+                                            class="rounded-xl border border-hairline bg-canvas p-4 text-xs text-ink-soft">
                                             {{ $ui['no_stops'] }}
                                         </p>
 
                                         <template x-for="stop in currentDay.stops" :key="stop.key">
-                                            <button
-                                                type="button"
-                                                @click="focusStop(stop)"
+                                            <button type="button" @click="focusStop(stop)"
                                                 :class="activeStopKey === stop.key ? 'border-warm bg-canvas ring-1 ring-warm/30' : 'border-hairline bg-canvas/70 hover:border-hairline-strong'"
-                                                class="flex w-full items-start gap-3 rounded-xl border p-3.5 text-start transition-all"
-                                            >
-                                                <span
-                                                    :style="stop.is_miqat ? 'background:#e0c38c;color:#101318;' : ''"
+                                                class="flex w-full items-start gap-3 rounded-xl border p-3.5 text-start transition-all">
+                                                <span :style="stop.is_miqat ? 'background:#e0c38c;color:#101318;' : ''"
                                                     :class="stop.is_miqat ? '' : 'bg-surface text-ink border border-hairline-strong'"
                                                     class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold"
-                                                    x-text="stop.airport_code ? '✈' : stop.order"
-                                                ></span>
+                                                    x-text="stop.airport_code ? '✈' : stop.order"></span>
                                                 <span class="min-w-0 flex-1 space-y-1">
                                                     <span class="flex flex-wrap items-center gap-1.5">
-                                                        <span class="text-sm font-medium text-ink" x-text="stop.title"></span>
-                                                        <span
-                                                            x-show="stop.airport_code"
+                                                        <span class="text-sm font-medium text-ink"
+                                                            x-text="stop.title"></span>
+                                                        <span x-show="stop.airport_code"
                                                             class="rounded bg-primary px-1.5 py-0.5 font-mono text-[9px] font-semibold text-primary-ink"
-                                                            dir="ltr"
-                                                            x-text="stop.airport_code"
-                                                        ></span>
-                                                        <span
-                                                            x-show="stop.is_miqat"
-                                                            class="rihlah-miqat-pill rounded px-1.5 py-0.5 text-[9px] font-semibold"
-                                                        >
+                                                            dir="ltr" x-text="stop.airport_code"></span>
+                                                        <span x-show="stop.is_miqat"
+                                                            class="rihlah-miqat-pill rounded px-1.5 py-0.5 text-[9px] font-semibold">
                                                             {{ $ui['miqat_badge'] }}
                                                         </span>
                                                     </span>
-                                                    <span x-show="stop.time || stop.city" class="block font-mono text-[10px] text-ink-soft" x-text="[stop.time, stop.city].filter(Boolean).join(' · ')"></span>
-                                                    <span x-show="stop.description" class="block text-xs leading-relaxed text-ink-muted" x-text="stop.description"></span>
+                                                    <span x-show="stop.time || stop.city"
+                                                        class="block font-mono text-[10px] text-ink-soft"
+                                                        x-text="[stop.time, stop.city].filter(Boolean).join(' · ')"></span>
+                                                    <span x-show="stop.description"
+                                                        class="block text-xs leading-relaxed text-ink-muted"
+                                                        x-text="stop.description"></span>
                                                 </span>
                                             </button>
                                         </template>
