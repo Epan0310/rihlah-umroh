@@ -304,7 +304,8 @@ new class extends Component
                 @endphp
                 <section wire:key="section-{{ $section->id }}" class="relative isolate flex min-h-[100svh] flex-col justify-end overflow-hidden rounded-b-[2.5rem] bg-[#0b1512] text-white">
     <img src="{{ $heroBg }}" alt="{{ $title }}" fetchpriority="high" class="rihlah-zoom absolute inset-0 -z-20 h-full w-full object-cover">
-    <div class="absolute inset-0 -z-10 bg-gradient-to-r from-black/80 via-black/40 to-black/10"></div>
+    <div class="absolute inset-0 -z-10 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-black/80 via-black/40 to-black/10"></div>
+    <div class="absolute inset-x-0 top-0 -z-10 h-44 bg-gradient-to-b from-black/65 via-black/28 to-transparent"></div>
     <div class="absolute inset-x-0 bottom-0 -z-10 h-1/2 bg-gradient-to-t from-black/75 to-transparent"></div>
 
     <div class="mx-auto w-full max-w-[1320px] px-5 pt-32 pb-8 sm:px-8">
@@ -323,7 +324,10 @@ new class extends Component
                 </div>
             </div>
 
-            <div class="flex min-w-0 snap-x gap-4 overflow-x-auto pb-2">
+            <div @class([
+                'rihlah-no-scrollbar flex min-w-0 snap-x gap-4 overflow-x-auto pb-2 pe-2',
+                '[mask-image:linear-gradient(to_right,black_84%,transparent_100%)] rtl:[mask-image:linear-gradient(to_left,black_84%,transparent_100%)]' => $packages->count() > 2,
+            ])>
                 @foreach ($packages as $pkg)
                     <a wire:navigate.hover href="{{ route('packages.show', ['locale' => $locale, 'slug' => $pkg->slug]) }}" class="group relative aspect-[3/4] w-56 shrink-0 snap-start overflow-hidden rounded-3xl border border-white/25 bg-white/10">
                         @if ($pkg->coverImageUrl())

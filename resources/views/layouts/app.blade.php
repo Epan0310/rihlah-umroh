@@ -40,6 +40,18 @@
                 return route('login', ['locale' => $targetLocale]);
             }
 
+            if (request()->routeIs('password.request')) {
+                return route('password.request', ['locale' => $targetLocale]);
+            }
+
+            if (request()->routeIs('password.reset') && request()->route('token')) {
+                return route('password.reset', array_filter([
+                    'locale' => $targetLocale,
+                    'token' => request()->route('token'),
+                    'email' => request()->query('email'),
+                ]));
+            }
+
             if (request()->routeIs('invite.accept') && request()->route('token')) {
                 return route('invite.accept', [
                     'locale' => $targetLocale,
@@ -78,8 +90,11 @@
     <header x-data="{ scrolled: false, mobileOpen: false, isHeroHeader: {{ $isHeroHeader ? 'true' : 'false' }} }"
         x-init="scrolled = window.scrollY > 40" @scroll.window.passive="scrolled = window.scrollY > 40" :class="(!scrolled && isHeroHeader)
             ? 'bg-transparent border-transparent text-white'
-            : 'bg-canvas/95 backdrop-blur-sm border-hairline text-ink'"
-        class="fixed inset-x-0 top-0 z-40 border-b transition-[background-color,border-color,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {{ $isHeroHeader ? 'bg-transparent border-transparent text-white' : 'bg-canvas/95 backdrop-blur-sm border-hairline text-ink' }}">
+            : 'bg-canvas/92 backdrop-blur-md border-hairline text-ink shadow-[0_10px_30px_-24px_rgba(6,36,30,0.4)]'"
+        class="fixed inset-x-0 top-0 z-40 border-b transition-[background-color,border-color,color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {{ $isHeroHeader ? 'bg-transparent border-transparent text-white' : 'bg-canvas/92 backdrop-blur-md border-hairline text-ink' }}">
+        <div x-show="!scrolled && isHeroHeader" x-transition.opacity.duration.300ms aria-hidden="true"
+            class="pointer-events-none absolute inset-x-0 top-0 -z-10 h-28 bg-gradient-to-b from-black/62 via-black/28 to-transparent">
+        </div>
         <div class="mx-auto grid h-18 max-w-[1320px] grid-cols-3 items-center px-5 sm:px-8">
             {{-- Left Nav (Desktop) / Menu Toggle (Mobile) --}}
             <div class="flex items-center justify-start">
@@ -287,7 +302,7 @@
     </footer>
 
     @fluxScripts
-<x-motion />
+    <x-motion />
 </body>
 
 </html>

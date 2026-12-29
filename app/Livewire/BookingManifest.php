@@ -4,10 +4,12 @@ namespace App\Livewire;
 
 use App\Models\Booking;
 use App\Models\BookingPilgrim;
+use App\Models\User;
 use App\Services\PilgrimManifestService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use RuntimeException;
 
@@ -61,6 +63,12 @@ class BookingManifest extends Component
         $this->isAdminContext = $isAdmin;
 
         $this->resolveAuthorizedBooking();
+    }
+
+    #[On('booking-documents-updated')]
+    public function refreshManifest(): void
+    {
+        // Trigger re-render agar jumlah dokumen terkait per jamaah langsung sinkron
     }
 
     public function startCreate(PilgrimManifestService $service): void
@@ -126,6 +134,8 @@ class BookingManifest extends Component
     public function savePilgrim(PilgrimManifestService $service): void
     {
         $booking = $this->resolveAuthorizedBooking();
+        $actor = Auth::user();
+        $actor?->loadMissing('role');
         $t = $service->labels(app()->getLocale());
 
         if (!$this->canEditBooking($booking)) {
@@ -182,7 +192,7 @@ class BookingManifest extends Component
                 'nik' => $this->nik,
                 'passport_number' => $this->passportNumber,
                 'passport_expiry_date' => $this->passportExpiryDate,
-            ]);
+            ], $actor instanceof User ? $actor : null);
         } catch (RuntimeException $e) {
             if ($e->getMessage() === 'slot_full') {
                 $this->setFeedback($t['msg_slot_full'], 'error');
@@ -222,6 +232,8 @@ class BookingManifest extends Component
     public function deletePilgrim(PilgrimManifestService $service): void
     {
         $booking = $this->resolveAuthorizedBooking();
+        $actor = Auth::user();
+        $actor?->loadMissing('role');
         $t = $service->labels(app()->getLocale());
 
         if (!$this->canEditBooking($booking) || $this->confirmDeleteId === null) {
@@ -229,7 +241,7 @@ class BookingManifest extends Component
         }
 
         $deletedId = $this->confirmDeleteId;
-        $service->deletePilgrim($booking, $deletedId);
+        $service->deletePilgrim($booking, $deletedId, $actor instanceof User ? $actor : null);
 
         if ($this->editingPilgrimId === $deletedId) {
             $this->cancelForm();
@@ -261,7 +273,8 @@ class BookingManifest extends Component
     private function resolveAuthorizedBooking(): Booking
     {
         $user = Auth::user();
-        abort_unless($user !== null, 403);
+        abort_unless($user instanceof User, 403);
+        $user->loadMissing('role');
 
         $booking = Booking::query()
             ->with(['departure', 'pilgrims.documents'])
@@ -270,30 +283,22 @@ class BookingManifest extends Component
         if ($this->isAdminContext) {
             abort_unless($this->userCanManageManifest($user), 403);
         } else {
-            abort_unless((int) $booking->user_id === (int) $user->id, 403);
+            abort_unless(
+                $user->hasRole('jamaah') && (int) $booking->user_id === (int) $user->id,
+                403
+            );
         }
 
         return $booking;
     }
 
-    private function userCanManageManifest($user): bool
+    private function userCanManageManifest(User $user): bool
     {
-        // Sesuaikan dengan helper role/permission di routes/web.php atau User.php
-        if (method_exists($user, 'hasAnyRole')) {
-            return $user->hasAnyRole(['super_admin', 'admin', 'sales']);
-        }
-
-        $roleKey = is_object($user->role) ? ($user->role->slug ?? $user->role->name ?? '') : (string) ($user->role ?? '');
-
-        return in_array(strtolower($roleKey), ['super_admin', 'admin', 'sales', 'staff'], true);
+        return $user->hasRole(['admin', 'sales']);
     }
 
     private function canEditBooking(Booking $booking): bool
     {
-        if ($this->isAdminContext) {
-            return $booking->status !== 'cancelled';
-        }
-
         return $booking->status !== 'cancelled';
     }
 

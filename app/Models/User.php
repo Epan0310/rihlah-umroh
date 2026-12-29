@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Notifications\ResetPasswordNotification;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -61,5 +62,17 @@ class User extends Authenticatable
         $this->role->loadMissing('permissions');
 
         return $this->role->permissions->contains('slug', $permission);
+    }
+
+    public function sendPasswordResetNotification($token): void
+    {
+        $currentLocale = app()->getLocale();
+        $locale = !app()->runningInConsole() && in_array($currentLocale, ['id', 'en', 'ar'], true)
+            ? $currentLocale
+            : (in_array($this->preferred_locale, ['id', 'en', 'ar'], true)
+                ? $this->preferred_locale
+                : config('app.locale', 'id'));
+
+        $this->notify(new ResetPasswordNotification((string) $token, $locale));
     }
 }

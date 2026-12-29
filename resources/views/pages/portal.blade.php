@@ -2,7 +2,9 @@
 
 use App\Models\Booking;
 use App\Models\BookingDocument;
+use App\Models\BookingPilgrim;
 use App\Models\Invoice;
+use App\Services\AuditLogService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
@@ -10,6 +12,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -21,6 +24,7 @@ new class extends Component {
 
     // Upload dokumen keberangkatan
     public string $docType = 'ktp';
+    public string $docPilgrimId = '';
     public $docFile = null;
 
     public ?string $flashSuccess = null;
@@ -30,6 +34,22 @@ new class extends Component {
     {
         $first = Booking::where('user_id', Auth::id())->latest('id')->first();
         $this->selectedBookingId = $first?->id;
+    }
+
+    #[On('manifest-updated')]
+    public function handleManifestUpdated(): void
+    {
+        if ($this->docPilgrimId !== '' && $this->selectedBookingId) {
+            $stillExists = ctype_digit(trim($this->docPilgrimId))
+                && BookingPilgrim::query()
+                    ->where('id', (int) trim($this->docPilgrimId))
+                    ->where('booking_id', $this->selectedBookingId)
+                    ->exists();
+
+            if (!$stillExists) {
+                $this->docPilgrimId = '';
+            }
+        }
     }
 
     public function selectBooking(int $bookingId): void
@@ -43,7 +63,7 @@ new class extends Component {
         }
 
         $this->selectedBookingId = $bookingId;
-        $this->reset(['docFile']);
+        $this->reset(['docFile', 'docPilgrimId']);
         $this->flashSuccess = null;
         $this->flashError = null;
         $this->resetValidation();
@@ -86,7 +106,7 @@ new class extends Component {
         return null;
     }
 
-    public function uploadDocument(): void
+    public function uploadDocument(AuditLogService $audit): void
     {
         $this->flashSuccess = null;
         $this->flashError = null;
@@ -94,6 +114,7 @@ new class extends Component {
 
         $user = Auth::user();
         abort_unless($user && $user->hasRole('jamaah'), 403);
+        $user->loadMissing('role');
 
         if (!$this->selectedBookingId) {
             return;
@@ -113,6 +134,7 @@ new class extends Component {
 
         $validated = $this->validate([
             'docType' => ['required', Rule::in(['ktp', 'passport', 'kk', 'vaccine_meningitis', 'photo', 'other'])],
+            'docPilgrimId' => ['nullable', 'string'],
             'docFile' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:4096'],
         ], [
             'docFile.required' => $locale === 'en' ? 'Please choose a file first.' : ($locale === 'ar' ? 'يُرجى اختيار ملف أولاً.' : 'Pilih file dokumen terlebih dahulu.'),
@@ -120,13 +142,29 @@ new class extends Component {
             'docFile.max' => $locale === 'en' ? 'Maximum file size is 4 MB.' : ($locale === 'ar' ? 'الحد الأقصى لحجم الملف 4 ميجابايت.' : 'Ukuran file maksimal 4 MB.'),
         ]);
 
+        $pilgrimId = null;
+        $rawPilgrimId = trim((string) ($validated['docPilgrimId'] ?? ''));
+        if ($rawPilgrimId !== '') {
+            if (!ctype_digit($rawPilgrimId)) {
+                $this->addError('docPilgrimId', match ($locale) {
+                    'en' => 'Invalid pilgrim selection.',
+                    'ar' => 'اختيار المعتمر غير صالح.',
+                    default => 'Pilihan jamaah tidak valid.',
+                });
+
+                return;
+            }
+
+            $pilgrimId = (int) $rawPilgrimId;
+        }
+
         RateLimiter::hit($throttleKey, 60);
 
         $storedPath = null;
         $txError = null;
 
         try {
-            DB::transaction(function () use ($user, $validated, $locale, &$storedPath, &$txError) {
+            DB::transaction(function () use ($user, $validated, $pilgrimId, $locale, $audit, &$storedPath, &$txError) {
                 $booking = Booking::where('id', $this->selectedBookingId)
                     ->where('user_id', $user->id)
                     ->lockForUpdate()
@@ -146,12 +184,30 @@ new class extends Component {
                     return;
                 }
 
+                if ($pilgrimId !== null) {
+                    $validPilgrim = BookingPilgrim::query()
+                        ->where('id', $pilgrimId)
+                        ->where('booking_id', $booking->id)
+                        ->exists();
+
+                    if (!$validPilgrim) {
+                        $txError = match ($locale) {
+                            'en' => 'The selected pilgrim does not belong to this booking.',
+                            'ar' => 'المعتمر المختار لا ينتمي إلى هذا الحجز.',
+                            default => 'Jamaah yang dipilih tidak terdaftar pada booking ini.',
+                        };
+
+                        return;
+                    }
+                }
+
                 $storedPath = $this->docFile->store('booking-documents/' . $booking->booking_code, 'local');
                 $realPath = $this->docFile->getRealPath();
                 $checksum = $realPath && file_exists($realPath) ? hash_file('sha256', $realPath) : null;
 
-                BookingDocument::create([
+                $document = BookingDocument::create([
                     'booking_id' => $booking->id,
+                    'booking_pilgrim_id' => $pilgrimId,
                     'uploaded_by' => $user->id,
                     'document_type' => $validated['docType'],
                     'original_name' => Str::limit($this->docFile->getClientOriginalName(), 250, ''),
@@ -162,6 +218,15 @@ new class extends Component {
                     'checksum_sha256' => $checksum,
                     'status' => 'pending',
                 ]);
+
+                $audit->log('booking_document.uploaded', $document, null, [
+                    'booking_id' => $booking->id,
+                    'booking_code' => $booking->booking_code,
+                    'booking_pilgrim_id' => $pilgrimId,
+                    'document_type' => $document->document_type,
+                    'mime_type' => $document->mime_type,
+                    'file_size' => $document->file_size,
+                ], $user);
             });
         } catch (\Throwable $e) {
             if ($storedPath) {
@@ -180,6 +245,7 @@ new class extends Component {
         }
 
         $this->reset(['docFile']);
+        $this->dispatch('booking-documents-updated');
         $this->flashSuccess = match ($locale) {
             'en' => 'Document uploaded securely and queued for team verification.',
             'ar' => 'تم رفع المستند بأمان وهو بانتظار مراجعة الفريق.',
@@ -209,6 +275,10 @@ new class extends Component {
                 'docs_sub' => 'Files are stored in private encrypted storage — visible only to you and our concierge team.',
                 'docs_closed' => 'Document upload is closed because this booking is cancelled or expired. Previously uploaded files remain accessible below.',
                 'doc_type' => 'Document Type',
+                'doc_pilgrim' => 'For Pilgrim (Optional)',
+                'doc_pilgrim_general' => 'General / shared across booking (e.g., Family Card)',
+                'doc_pilgrim_empty_hint' => 'Add pilgrim profiles above first so you can link documents to each traveler.',
+                'doc_unassigned' => 'Shared',
                 'doc_file' => 'File (JPG / PNG / WebP / PDF, max 4 MB)',
                 'uploading' => 'Uploading...',
                 'upload_btn' => 'Upload Document',
@@ -270,6 +340,10 @@ new class extends Component {
                 'docs_sub' => 'تُحفظ الملفات في مساحة خاصة لا يطلع عليها إلا أنت وفريقنا.',
                 'docs_closed' => 'تم إغلاق رفع المستندات لأن هذا الحجز ملغى أو منتهي الصلاحية. تبقى الملفات المرفوعة سابقاً متاحة أدناه.',
                 'doc_type' => 'نوع المستند',
+                'doc_pilgrim' => 'للمعتمر (اختياري)',
+                'doc_pilgrim_general' => 'عام / مشترك للحجز (مثل بطاقة العائلة)',
+                'doc_pilgrim_empty_hint' => 'أضف بيانات المعتمرين أعلاه أولاً لربط المستندات بكل مسافر.',
+                'doc_unassigned' => 'عام',
                 'doc_file' => 'الملف (JPG / PNG / WebP / PDF، حد أقصى 4 ميجابايت)',
                 'uploading' => 'جارٍ الرفع...',
                 'upload_btn' => 'رفع المستند',
@@ -331,6 +405,10 @@ new class extends Component {
                 'docs_sub' => 'Seluruh file disimpan di penyimpanan privat — hanya dapat diakses oleh Anda dan tim concierge.',
                 'docs_closed' => 'Upload dokumen ditutup karena booking berstatus dibatalkan atau kedaluwarsa. Dokumen yang pernah diunggah tetap bisa diakses di bawah.',
                 'doc_type' => 'Jenis Dokumen',
+                'doc_pilgrim' => 'Untuk Jamaah (Opsional)',
+                'doc_pilgrim_general' => 'Umum / tidak spesifik 1 jamaah (mis. KK)',
+                'doc_pilgrim_empty_hint' => 'Tambahkan data jamaah di atas terlebih dahulu agar dokumen bisa ditempel ke peserta yang sesuai.',
+                'doc_unassigned' => 'Umum',
                 'doc_file' => 'File Dokumen (JPG / PNG / WebP / PDF, maks. 4 MB)',
                 'uploading' => 'Mengunggah...',
                 'upload_btn' => 'Unggah Dokumen',
@@ -384,8 +462,9 @@ new class extends Component {
         $bookings = Booking::with([
             'package.translations',
             'departure',
+            'pilgrims' => fn($q) => $q->orderBy('id'),
             'invoices' => fn($q) => $q->latest('id'),
-            'documents' => fn($q) => $q->latest('id'),
+            'documents' => fn($q) => $q->with('pilgrim')->latest('id'),
         ])
             ->where('user_id', $user->id)
             ->latest('id')
@@ -395,6 +474,8 @@ new class extends Component {
         if ($activeBooking && $this->selectedBookingId !== $activeBooking->id) {
             $this->selectedBookingId = $activeBooking->id;
         }
+
+        $pilgrims = $activeBooking ? $activeBooking->pilgrims : collect();
 
         $travelDocs = $activeBooking
             ? $activeBooking->documents->where('document_type', '!=', 'payment_proof')->values()
@@ -431,6 +512,7 @@ new class extends Component {
             'user' => $user,
             'bookings' => $bookings,
             'activeBooking' => $activeBooking,
+            'pilgrims' => $pilgrims,
             'travelDocs' => $travelDocs,
             'hasPendingInvoice' => $hasPendingInvoice,
             'isBookingClosed' => $isBookingClosed,
@@ -631,7 +713,7 @@ new class extends Component {
                     @else
                         <form wire:submit="uploadDocument"
                             class="grid gap-4 rounded-xl border border-hairline bg-canvas p-4 sm:grid-cols-12">
-                            <div class="sm:col-span-4">
+                            <div class="sm:col-span-6">
                                 <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['doc_type'] }}</label>
                                 <select wire:model="docType"
                                     class="w-full rounded-lg border border-hairline-strong bg-surface px-3 py-2.5 text-xs text-ink focus:border-primary focus:outline-none">
@@ -644,7 +726,26 @@ new class extends Component {
                                 </select>
                             </div>
 
-                            <div class="sm:col-span-8">
+                            <div class="sm:col-span-6">
+                                <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['doc_pilgrim'] }}</label>
+                                <select wire:model="docPilgrimId"
+                                    class="w-full rounded-lg border border-hairline-strong bg-surface px-3 py-2.5 text-xs text-ink focus:border-primary focus:outline-none">
+                                    <option value="">{{ $t['doc_pilgrim_general'] }}</option>
+                                    @foreach ($pilgrims as $idx => $pilgrim)
+                                        <option value="{{ $pilgrim->id }}">
+                                            {{ $idx + 1 }}. {{ $pilgrim->full_name }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                                @if ($pilgrims->isEmpty())
+                                    <p class="mt-1 text-[11px] text-ink-soft">{{ $t['doc_pilgrim_empty_hint'] }}</p>
+                                @endif
+                                @error('docPilgrimId')
+                                    <p class="mt-1 text-xs text-red-700 dark:text-red-400">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            <div class="sm:col-span-12">
                                 <label class="mb-1.5 block text-xs font-medium text-ink">{{ $t['doc_file'] }}</label>
                                 <input type="file" wire:model="docFile" accept="image/jpeg,image/png,image/webp,application/pdf"
                                     class="block w-full rounded-lg border border-dashed border-hairline-strong bg-surface p-2 text-xs text-ink-muted file:me-3 file:rounded-lg file:border file:border-hairline-strong file:bg-canvas file:px-3 file:py-1 file:text-xs file:font-medium file:text-ink">
@@ -673,9 +774,20 @@ new class extends Component {
                                 <div wire:key="pdoc-{{ $doc->id }}"
                                     class="flex flex-wrap items-center justify-between gap-3 bg-canvas p-3.5 text-xs">
                                     <div class="min-w-0 space-y-0.5">
-                                        <p class="font-medium text-ink">
-                                            {{ $t['dt_' . $doc->document_type] ?? strtoupper($doc->document_type) }}
-                                        </p>
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <p class="font-medium text-ink">
+                                                {{ $t['dt_' . $doc->document_type] ?? strtoupper($doc->document_type) }}
+                                            </p>
+                                            @if ($doc->pilgrim)
+                                                <span class="rounded-full border border-hairline-strong bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+                                                    {{ $doc->pilgrim->full_name }}
+                                                </span>
+                                            @else
+                                                <span class="rounded-full border border-hairline bg-surface-alt/60 px-2 py-0.5 text-[10px] text-ink-soft">
+                                                    {{ $t['doc_unassigned'] }}
+                                                </span>
+                                            @endif
+                                        </div>
                                         <p class="truncate font-mono text-[11px] text-ink-soft" dir="ltr">
                                             {{ $doc->original_name }} · {{ number_format($doc->file_size / 1024, 1) }} KB
                                         </p>

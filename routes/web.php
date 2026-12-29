@@ -26,6 +26,14 @@ Route::prefix('{locale}')
 
         Route::livewire('/login', 'pages::login')->name('login');
 
+        Route::livewire('/lupa-password', 'pages::forgot-password')
+            ->middleware('throttle:20,1')
+            ->name('password.request');
+
+        Route::livewire('/reset-password/{token}', 'pages::reset-password')
+            ->middleware('throttle:20,1')
+            ->name('password.reset');
+
         Route::livewire('/invite/{token}', 'pages::invite-accept')
             ->middleware('throttle:20,1')
             ->name('invite.accept');

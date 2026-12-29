@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Booking;
 use App\Models\BookingPilgrim;
+use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Carbon;
@@ -18,6 +19,11 @@ class PilgrimManifestService
     public const GENDERS = ['male', 'female'];
 
     public const RELATIONSHIPS = ['self', 'spouse', 'child', 'parent', 'sibling', 'other'];
+
+    public function __construct(
+        private AuditLogService $audit,
+    ) {
+    }
 
     public function summary(Booking $booking): array
     {
@@ -79,18 +85,28 @@ class PilgrimManifestService
         ];
     }
 
-    public function savePilgrim(Booking $booking, ?int $pilgrimId, array $input): BookingPilgrim
-    {
-        return DB::transaction(function () use ($booking, $pilgrimId, $input) {
+    public function savePilgrim(
+        Booking $booking,
+        ?int $pilgrimId,
+        array $input,
+        ?User $actor = null
+    ): BookingPilgrim {
+        return DB::transaction(function () use ($booking, $pilgrimId, $input, $actor) {
             $lockedBooking = Booking::query()
                 ->lockForUpdate()
                 ->findOrFail($booking->id);
 
-            if ($pilgrimId !== null) {
+            $isUpdate = $pilgrimId !== null;
+            $oldSnapshot = null;
+
+            if ($isUpdate) {
                 $pilgrim = BookingPilgrim::query()
                     ->where('booking_id', $lockedBooking->id)
                     ->lockForUpdate()
                     ->findOrFail($pilgrimId);
+
+                $oldSnapshot = $this->auditSnapshot($pilgrim);
+                $oldSnapshot['booking_code'] = $lockedBooking->booking_code;
             } else {
                 $currentCount = BookingPilgrim::query()
                     ->where('booking_id', $lockedBooking->id)
@@ -113,31 +129,71 @@ class PilgrimManifestService
 
             // Kosong saat edit berarti data lama terenkripsi tetap dipertahankan
             $nik = $this->normalizeDigits($input['nik'] ?? null);
-            if ($nik !== null) {
+            $nikUpdated = $nik !== null;
+            if ($nikUpdated) {
                 $pilgrim->nik = $nik;
             }
 
             $passportNumber = $this->normalizePassport($input['passport_number'] ?? null);
-            if ($passportNumber !== null) {
+            $passportUpdated = $passportNumber !== null;
+            if ($passportUpdated) {
                 $pilgrim->passport_number = $passportNumber;
             }
 
             $pilgrim->save();
+            $pilgrim->refresh();
+
+            $newSnapshot = $this->auditSnapshot($pilgrim);
+            $newSnapshot['booking_code'] = $lockedBooking->booking_code;
+
+            if ($isUpdate) {
+                $newSnapshot['nik_updated'] = $nikUpdated;
+                $newSnapshot['passport_updated'] = $passportUpdated;
+            }
+
+            $actor?->loadMissing('role');
+            $this->audit->log(
+                $isUpdate ? 'booking_pilgrim.updated' : 'booking_pilgrim.created',
+                $pilgrim,
+                $oldSnapshot,
+                $newSnapshot,
+                $actor
+            );
 
             return $pilgrim;
         });
     }
 
-    public function deletePilgrim(Booking $booking, int $pilgrimId): BookingPilgrim
+    public function deletePilgrim(Booking $booking, int $pilgrimId, ?User $actor = null): BookingPilgrim
     {
-        return DB::transaction(function () use ($booking, $pilgrimId) {
+        return DB::transaction(function () use ($booking, $pilgrimId, $actor) {
+            $lockedBooking = Booking::query()
+                ->lockForUpdate()
+                ->findOrFail($booking->id);
+
             $pilgrim = BookingPilgrim::query()
-                ->where('booking_id', $booking->id)
+                ->where('booking_id', $lockedBooking->id)
                 ->lockForUpdate()
                 ->findOrFail($pilgrimId);
 
+            $oldSnapshot = $this->auditSnapshot($pilgrim);
+            $oldSnapshot['booking_code'] = $lockedBooking->booking_code;
+            $oldSnapshot['detached_documents_count'] = $pilgrim->documents()->count();
+
             // FK di booking_documents memakai nullOnDelete, jadi file lama tetap aman
             $pilgrim->delete();
+
+            $actor?->loadMissing('role');
+            $this->audit->log(
+                'booking_pilgrim.deleted',
+                $pilgrim,
+                $oldSnapshot,
+                [
+                    'booking_id' => (int) $lockedBooking->id,
+                    'booking_code' => $lockedBooking->booking_code,
+                ],
+                $actor
+            );
 
             return $pilgrim;
         });
@@ -199,6 +255,24 @@ class PilgrimManifestService
         $clean = Str::upper((string) preg_replace('/[\s\-]+/', '', trim($value)));
 
         return $clean !== '' ? $clean : null;
+    }
+
+    private function auditSnapshot(BookingPilgrim $pilgrim): array
+    {
+        return [
+            'booking_id' => (int) $pilgrim->booking_id,
+            'full_name' => (string) $pilgrim->full_name,
+            'gender' => $pilgrim->gender,
+            'birth_date' => $pilgrim->birth_date?->format('Y-m-d'),
+            'nationality' => $pilgrim->nationality,
+            'phone' => $pilgrim->phone,
+            'relationship' => $pilgrim->relationship,
+            'passport_expiry_date' => $pilgrim->passport_expiry_date?->format('Y-m-d'),
+            'has_nik' => $this->hasEncryptedValue($pilgrim, 'nik'),
+            'nik_masked' => $this->maskEncrypted($pilgrim, 'nik'),
+            'has_passport' => $this->hasEncryptedValue($pilgrim, 'passport_number'),
+            'passport_masked' => $this->maskEncrypted($pilgrim, 'passport_number'),
+        ];
     }
 
     private function passportIssue(BookingPilgrim $pilgrim, ?CarbonInterface $departureDate): ?string
