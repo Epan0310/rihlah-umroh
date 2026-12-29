@@ -14,16 +14,31 @@
         $brandWordmark = $setting('brand_wordmark', __('ui.brand_wordmark'));
         $brandTagline = $setting('brand_tagline', __('ui.brand_sub'));
         $homeUrl = route('home', ['locale' => app()->getLocale()]);
+        $articlesUrl = route('articles.index', ['locale' => app()->getLocale()]);
         $authTargetRoute = auth()->check() && auth()->user()->role?->slug === 'jamaah' ? 'portal' : 'dashboard';
         $authTargetLabel = auth()->check() && auth()->user()->role?->slug === 'jamaah' ? __('auth.portal_eyebrow') : __('auth.dashboard_eyebrow');
 
         $isHeroHeader = request()->routeIs('packages.show')
+            || request()->routeIs('articles.*')
             || (request()->routeIs('home')
                 && optional(\App\Models\HomepageSection::where('is_visible', true)->orderBy('sort_order')->first())->key === 'hero');
 
         $langUrl = function (string $targetLocale): string {
             if (request()->routeIs('packages.show')) {
                 return route('packages.show', [
+                    'locale' => $targetLocale,
+                    'slug' => request()->route('slug'),
+                ]);
+            }
+
+            if (request()->routeIs('articles.index')) {
+                $query = array_filter(request()->only(['q', 'kategori']));
+
+                return route('articles.index', array_merge(['locale' => $targetLocale], $query));
+            }
+
+            if (request()->routeIs('articles.show') && request()->route('slug')) {
+                return route('articles.show', [
                     'locale' => $targetLocale,
                     'slug' => request()->route('slug'),
                 ]);
@@ -99,16 +114,19 @@
             {{-- Left Nav (Desktop) / Menu Toggle (Mobile) --}}
             <div class="flex items-center justify-start">
                 <nav aria-label="Primary" :class="(!scrolled && isHeroHeader) ? 'text-white/85' : 'text-ink/80'"
-                    class="hidden items-center gap-7 text-[13px] font-medium transition-colors lg:flex">
+                    class="hidden items-center gap-5 text-[13px] font-medium transition-colors lg:flex xl:gap-7">
                     <a href="{{ $homeUrl }}#destinasi"
                         :class="(!scrolled && isHeroHeader) ? 'hover:text-white' : 'hover:text-ink'"
-                        class="transition-colors">{{ __('ui.nav.destinations') }}</a>
+                        class="whitespace-nowrap transition-colors">{{ __('ui.nav.destinations') }}</a>
                     <a href="{{ $homeUrl }}#paket"
                         :class="(!scrolled && isHeroHeader) ? 'hover:text-white' : 'hover:text-ink'"
-                        class="transition-colors">{{ __('ui.nav.packages') }}</a>
+                        class="whitespace-nowrap transition-colors">{{ __('ui.nav.packages') }}</a>
+                    <a wire:navigate.hover href="{{ $articlesUrl }}"
+                        :class="(!scrolled && isHeroHeader) ? '{{ request()->routeIs('articles.*') ? 'text-[#e6cc93]' : 'hover:text-white' }}' : '{{ request()->routeIs('articles.*') ? 'text-warm' : 'hover:text-ink' }}'"
+                        class="whitespace-nowrap transition-colors">{{ __('ui.nav.articles') }}</a>
                     <a href="{{ $homeUrl }}#alur"
                         :class="(!scrolled && isHeroHeader) ? 'hover:text-white' : 'hover:text-ink'"
-                        class="transition-colors">{{ __('ui.nav.how') }}</a>
+                        class="whitespace-nowrap transition-colors">{{ __('ui.nav.how') }}</a>
                 </nav>
 
                 <button type="button" @click="mobileOpen = !mobileOpen"
@@ -144,7 +162,7 @@
             <div class="flex items-center justify-end gap-1.5 sm:gap-3">
                 <a href="{{ $homeUrl }}#simulasi"
                     :class="(!scrolled && isHeroHeader) ? 'text-white/85 hover:text-white' : 'text-ink/80 hover:text-ink'"
-                    class="hidden text-[13px] font-medium transition-colors xl:inline-block">
+                    class="hidden whitespace-nowrap text-[13px] font-medium transition-colors xl:inline-block">
                     {{ __('ui.nav.simulation') }}
                 </a>
 
@@ -189,20 +207,20 @@
                 @auth
                     <a wire:navigate.hover href="{{ route($authTargetRoute, ['locale' => app()->getLocale()]) }}"
                         :class="(!scrolled && isHeroHeader) ? 'text-white/85 hover:text-white' : 'text-ink/80 hover:text-ink'"
-                        class="hidden text-[12px] font-medium transition-colors sm:inline-block">
+                        class="hidden whitespace-nowrap text-[12px] font-medium transition-colors sm:inline-block">
                         {{ $authTargetLabel }}
                     </a>
                 @else
                     <a wire:navigate.hover href="{{ route('login', ['locale' => app()->getLocale()]) }}"
                         :class="(!scrolled && isHeroHeader) ? 'text-white/85 hover:text-white' : 'text-ink/80 hover:text-ink'"
-                        class="hidden text-[12px] font-medium transition-colors sm:inline-block">
+                        class="hidden whitespace-nowrap text-[12px] font-medium transition-colors sm:inline-block">
                         {{ __('ui.nav.login') }}
                     </a>
                 @endauth
 
                 <a href="{{ $homeUrl }}#konsultasi"
                     :class="(!scrolled && isHeroHeader) ? 'bg-white text-[#101318] hover:bg-white/90' : 'bg-primary text-primary-ink hover:opacity-90'"
-                    class="hidden items-center justify-center rounded-lg px-4 py-2 text-xs font-medium tracking-wide transition-colors sm:inline-flex">
+                    class="hidden items-center justify-center whitespace-nowrap rounded-lg px-4 py-2 text-xs font-medium tracking-wide transition-colors sm:inline-flex">
                     {{ __('ui.nav.cta') }}
                 </a>
             </div>
@@ -217,6 +235,8 @@
             <nav class="flex flex-col gap-3.5 text-sm font-medium text-ink">
                 <a @click="mobileOpen = false" href="{{ $homeUrl }}#destinasi">{{ __('ui.nav.destinations') }}</a>
                 <a @click="mobileOpen = false" href="{{ $homeUrl }}#paket">{{ __('ui.nav.packages') }}</a>
+                <a wire:navigate.hover @click="mobileOpen = false" href="{{ $articlesUrl }}"
+                    class="{{ request()->routeIs('articles.*') ? 'text-warm' : '' }}">{{ __('ui.nav.articles') }}</a>
                 <a @click="mobileOpen = false" href="{{ $homeUrl }}#simulasi">{{ __('ui.nav.simulation') }}</a>
                 <a @click="mobileOpen = false" href="{{ $homeUrl }}#alur">{{ __('ui.nav.how') }}</a>
                 @auth
@@ -258,6 +278,8 @@
                                 class="transition-colors hover:text-ink">{{ __('ui.nav.destinations') }}</a></li>
                         <li><a href="{{ $homeUrl }}#paket"
                                 class="transition-colors hover:text-ink">{{ __('ui.nav.packages') }}</a></li>
+                        <li><a wire:navigate.hover href="{{ $articlesUrl }}"
+                                class="transition-colors hover:text-ink">{{ __('ui.nav.articles') }}</a></li>
                         <li><a href="{{ $homeUrl }}#simulasi"
                                 class="transition-colors hover:text-ink">{{ __('ui.nav.simulation') }}</a></li>
                         <li><a href="{{ $homeUrl }}#alur"
@@ -286,7 +308,8 @@
                                 class="inline-block font-mono text-xs">{{ $setting('contact_phone', '+62 800-0000-0000') }}</span>
                         </li>
                         <li><span dir="ltr" class="inline-block text-xs">{{ $setting('contact_email',
-                                'concierge@rihlah-travel.example') }}</span></li>
+                                'concierge@rihlah-travel.example') }}</span>
+                        </li>
                         <li class="text-xs">{{ $setting('contact_office', 'Indonesia · ID / EN / AR') }}</li>
                     </ul>
                 </div>

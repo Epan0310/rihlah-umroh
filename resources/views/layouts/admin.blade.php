@@ -36,9 +36,34 @@
         $pendingVerificationCount = $canBookings
             ? \App\Models\Booking::where('status', 'pending_verification')->count()
             : 0;
-        $localeSwitchRoute = in_array($currentRoute, ['dashboard', 'admin.packages', 'admin.homepage', 'admin.destinations', 'admin.bookings'], true)
-            ? $currentRoute
-            : 'dashboard';
+
+        $adminLangUrl = function (string $targetLocale) use ($currentRoute): string {
+            $allowed = [
+                'dashboard',
+                'admin.packages',
+                'admin.homepage',
+                'admin.destinations',
+                'admin.bookings',
+                'dashboard.articles.index',
+                'dashboard.articles.create',
+                'dashboard.articles.edit',
+            ];
+
+            if (!in_array($currentRoute, $allowed, true)) {
+                return route('dashboard', ['locale' => $targetLocale]);
+            }
+
+            if ($currentRoute === 'dashboard.articles.edit') {
+                $articleParam = request()->route('article');
+
+                return route('dashboard.articles.edit', [
+                    'locale' => $targetLocale,
+                    'article' => is_object($articleParam) ? $articleParam->getKey() : $articleParam,
+                ]);
+            }
+
+            return route($currentRoute, ['locale' => $targetLocale]);
+        };
     @endphp
 
     {{-- Mobile Backdrop --}}
@@ -126,6 +151,17 @@
                                 <circle cx="12" cy="10" r="2.5" />
                             </svg>
                             <span>Destinasi &amp; Peta</span>
+                        </a>
+
+                        <a wire:navigate.hover href="{{ route('dashboard.articles.index', ['locale' => $locale]) }}"
+                            @click="sidebarOpen = false"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2 font-medium transition-colors {{ request()->routeIs('dashboard.articles.*') ? 'bg-primary text-primary-ink' : 'text-ink-muted hover:bg-surface-alt hover:text-ink' }}">
+                            <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="1.6">
+                                <path stroke-linecap="round" stroke-linejoin="round"
+                                    d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9z" />
+                            </svg>
+                            <span>Artikel &amp; Jurnal</span>
                         </a>
                     </div>
                 </div>
@@ -271,12 +307,9 @@
                         {{ strtoupper($locale) }}
                     </flux:button>
                     <flux:menu>
-                        <flux:menu.item href="{{ route($localeSwitchRoute, ['locale' => 'id']) }}">Indonesia (ID)
-                        </flux:menu.item>
-                        <flux:menu.item href="{{ route($localeSwitchRoute, ['locale' => 'en']) }}">English (EN)
-                        </flux:menu.item>
-                        <flux:menu.item href="{{ route($localeSwitchRoute, ['locale' => 'ar']) }}">العربية (AR)
-                        </flux:menu.item>
+                        <flux:menu.item href="{{ $adminLangUrl('id') }}">Indonesia (ID)</flux:menu.item>
+                        <flux:menu.item href="{{ $adminLangUrl('en') }}">English (EN)</flux:menu.item>
+                        <flux:menu.item href="{{ $adminLangUrl('ar') }}">العربية (AR)</flux:menu.item>
                     </flux:menu>
                 </flux:dropdown>
 
@@ -308,7 +341,7 @@
     </div>
 
     @fluxScripts
-<x-motion />
+    <x-motion />
 </body>
 
 </html>

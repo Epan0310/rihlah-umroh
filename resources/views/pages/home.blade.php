@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Article;
 use App\Models\Destination;
 use App\Models\HomepageSection;
 use App\Models\Package;
@@ -98,6 +99,13 @@ new class extends Component
                 'hero_stat_programs' => 'Active Programs',
                 'hero_stat_landmarks' => 'Curated Landmarks',
                 'hero_stat_langs' => 'Languages',
+                'articles_eyebrow' => 'Journal & Umrah Guides',
+                'articles_title' => 'Insights Before Your Journey.',
+                'articles_subtitle' => 'Field-verified notes on regulations, weather, health prep, Haramain rail, and calm worship etiquette.',
+                'articles_all' => 'View All Articles',
+                'articles_read' => 'Read Article',
+                'articles_min_read' => 'min read',
+                'articles_featured' => 'Editor’s Pick',
             ],
             'ar' => [
                 'explore_packages' => 'استكشف البرامج',
@@ -157,6 +165,13 @@ new class extends Component
                 'hero_stat_programs' => 'برامج متاحة',
                 'hero_stat_landmarks' => 'معالم مختارة',
                 'hero_stat_langs' => 'لغات',
+                'articles_eyebrow' => 'المجلة والأدلة',
+                'articles_title' => 'معرفة تسبق خطواتك إلى الحرمين.',
+                'articles_subtitle' => 'مقالات موثقة حول الأنظمة والطقس والاستعداد الصحي وقطار الحرمين وآداب العبادة.',
+                'articles_all' => 'عرض جميع المقالات',
+                'articles_read' => 'اقرأ المقال',
+                'articles_min_read' => 'دقيقة قراءة',
+                'articles_featured' => 'مقال مميز',
             ],
             default => [
                 'explore_packages' => 'Jelajahi Program',
@@ -216,6 +231,13 @@ new class extends Component
                 'hero_stat_programs' => 'Program Aktif',
                 'hero_stat_landmarks' => 'Titik Ziarah',
                 'hero_stat_langs' => 'Bahasa',
+                'articles_eyebrow' => 'Jurnal & Panduan Umrah',
+                'articles_title' => 'Wawasan Sebelum Menuju Baitullah.',
+                'articles_subtitle' => 'Catatan terkurasi seputar regulasi 2026, cuaca, persiapan kesehatan, kereta cepat Haramain, dan adab ibadah.',
+                'articles_all' => 'Lihat Semua Artikel',
+                'articles_read' => 'Baca Artikel',
+                'articles_min_read' => 'menit baca',
+                'articles_featured' => 'Artikel Pilihan',
             ],
         };
     }
@@ -249,6 +271,11 @@ new class extends Component
 
         $destinationCategories = $destinations->pluck('category')->filter()->unique()->values()->all();
 
+        $latestArticles = Article::published()
+            ->ordered()
+            ->limit(4)
+            ->get();
+
         $brandWordmark = $getSetting('brand_wordmark', __('ui.brand_wordmark'));
         $brandTagline = $getSetting('brand_tagline', __('ui.brand_sub'));
         $contactPhone = $getSetting('contact_phone', '+62 800-0000-0000');
@@ -271,6 +298,7 @@ new class extends Component
             'packages' => $packages,
             'destinations' => $destinations,
             'destinationCategories' => $destinationCategories,
+            'latestArticles' => $latestArticles,
             'contactPhone' => $contactPhone,
             'contactEmail' => $contactEmail,
             'contactOffice' => $contactOffice,
@@ -282,6 +310,8 @@ new class extends Component
 ?>
 
 <div>
+    @php $articlesRendered = false; @endphp
+
     @foreach ($sections as $section)
         @php
             $eyebrow = $section->localized('eyebrow', $locale);
@@ -303,52 +333,52 @@ new class extends Component
                         : $heroThumbFallback;
                 @endphp
                 <section wire:key="section-{{ $section->id }}" class="relative isolate flex min-h-[100svh] flex-col justify-end overflow-hidden rounded-b-[2.5rem] bg-[#0b1512] text-white">
-    <img src="{{ $heroBg }}" alt="{{ $title }}" fetchpriority="high" class="rihlah-zoom absolute inset-0 -z-20 h-full w-full object-cover">
-    <div class="absolute inset-0 -z-10 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-black/80 via-black/40 to-black/10"></div>
-    <div class="absolute inset-x-0 top-0 -z-10 h-44 bg-gradient-to-b from-black/65 via-black/28 to-transparent"></div>
-    <div class="absolute inset-x-0 bottom-0 -z-10 h-1/2 bg-gradient-to-t from-black/75 to-transparent"></div>
+                    <img src="{{ $heroBg }}" alt="{{ $title }}" fetchpriority="high" class="rihlah-zoom absolute inset-0 -z-20 h-full w-full object-cover">
+                    <div class="absolute inset-0 -z-10 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-black/80 via-black/40 to-black/10"></div>
+                    <div class="absolute inset-x-0 top-0 -z-10 h-44 bg-gradient-to-b from-black/65 via-black/28 to-transparent"></div>
+                    <div class="absolute inset-x-0 bottom-0 -z-10 h-1/2 bg-gradient-to-t from-black/75 to-transparent"></div>
 
-    <div class="mx-auto w-full max-w-[1320px] px-5 pt-32 pb-8 sm:px-8">
-        <div class="grid items-end gap-10 lg:grid-cols-[1.2fr_1fr]">
-            <div class="rihlah-hero-in space-y-6 text-start">
-                @if ($eyebrow)
-                    <p class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm backdrop-blur-xl"><span class="size-2 rounded-full bg-[#e6cc93]"></span>{{ $eyebrow }}</p>
-                @endif
-                <h1 class="font-display text-5xl leading-[1.02] sm:text-6xl lg:text-[76px] rtl:text-4xl rtl:leading-snug">{{ $title }}</h1>
-                @if ($subtitle)
-                    <p class="max-w-lg text-lg text-white/85">{{ $subtitle }}</p>
-                @endif
-                <div class="flex flex-wrap items-center gap-3">
-                    <a href="{{ $ctaUrl }}" class="group inline-flex items-center gap-4 rounded-full bg-white py-2 ps-7 pe-2 font-semibold text-[#0b1512]">{{ $ctaLabel ?: $t['explore_packages'] }}<span class="grid size-11 place-items-center rounded-full bg-[#0c3b32] text-white transition group-hover:rotate-45 rtl:-scale-x-100">↗</span></a>
-                    <a href="#paket" class="rounded-full border border-white/30 bg-white/10 px-7 py-4 font-medium backdrop-blur-xl hover:bg-white/20">{{ $t['explore_packages'] }}</a>
-                </div>
-            </div>
+                    <div class="mx-auto w-full max-w-[1320px] px-5 pt-32 pb-8 sm:px-8">
+                        <div class="grid items-end gap-10 lg:grid-cols-[1.2fr_1fr]">
+                            <div class="rihlah-hero-in space-y-6 text-start">
+                                @if ($eyebrow)
+                                    <p class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm backdrop-blur-xl"><span class="size-2 rounded-full bg-[#e6cc93]"></span>{{ $eyebrow }}</p>
+                                @endif
+                                <h1 class="font-display text-5xl leading-[1.02] sm:text-6xl lg:text-[76px] rtl:text-4xl rtl:leading-snug">{{ $title }}</h1>
+                                @if ($subtitle)
+                                    <p class="max-w-lg text-lg text-white/85">{{ $subtitle }}</p>
+                                @endif
+                                <div class="flex flex-wrap items-center gap-3">
+                                    <a href="{{ $ctaUrl }}" class="group inline-flex items-center gap-4 rounded-full bg-white py-2 ps-7 pe-2 font-semibold text-[#0b1512]">{{ $ctaLabel ?: $t['explore_packages'] }}<span class="grid size-11 place-items-center rounded-full bg-[#0c3b32] text-white transition group-hover:rotate-45 rtl:-scale-x-100">↗</span></a>
+                                    <a href="#paket" class="rounded-full border border-white/30 bg-white/10 px-7 py-4 font-medium backdrop-blur-xl hover:bg-white/20">{{ $t['explore_packages'] }}</a>
+                                </div>
+                            </div>
 
-            <div @class([
-                'rihlah-no-scrollbar flex min-w-0 snap-x gap-4 overflow-x-auto pb-2 pe-2',
-                '[mask-image:linear-gradient(to_right,black_84%,transparent_100%)] rtl:[mask-image:linear-gradient(to_left,black_84%,transparent_100%)]' => $packages->count() > 2,
-            ])>
-                @foreach ($packages as $pkg)
-                    <a wire:navigate.hover href="{{ route('packages.show', ['locale' => $locale, 'slug' => $pkg->slug]) }}" class="group relative aspect-[3/4] w-56 shrink-0 snap-start overflow-hidden rounded-3xl border border-white/25 bg-white/10">
-                        @if ($pkg->coverImageUrl())
-                            <img src="{{ $pkg->coverImageUrl() }}" alt="" class="h-full w-full object-cover transition duration-500 group-hover:scale-110">
-                        @endif
-                        <span class="absolute inset-x-2 bottom-2 rounded-2xl bg-black/45 p-3 text-sm font-semibold backdrop-blur-xl">{{ $pkg->translation($locale)?->name ?? $pkg->slug }}</span>
-                    </a>
-                @endforeach
-            </div>
-        </div>
+                            <div @class([
+                                'rihlah-no-scrollbar flex min-w-0 snap-x gap-4 overflow-x-auto pb-2 pe-2',
+                                '[mask-image:linear-gradient(to_right,black_84%,transparent_100%)] rtl:[mask-image:linear-gradient(to_left,black_84%,transparent_100%)]' => $packages->count() > 2,
+                            ])>
+                                @foreach ($packages as $pkg)
+                                    <a wire:navigate.hover href="{{ route('packages.show', ['locale' => $locale, 'slug' => $pkg->slug]) }}" class="group relative aspect-[3/4] w-56 shrink-0 snap-start overflow-hidden rounded-3xl border border-white/25 bg-white/10">
+                                        @if ($pkg->coverImageUrl())
+                                            <img src="{{ $pkg->coverImageUrl() }}" alt="" class="h-full w-full object-cover transition duration-500 group-hover:scale-110">
+                                        @endif
+                                        <span class="absolute inset-x-2 bottom-2 rounded-2xl bg-black/45 p-3 text-sm font-semibold backdrop-blur-xl">{{ $pkg->translation($locale)?->name ?? $pkg->slug }}</span>
+                                    </a>
+                                @endforeach
+                            </div>
+                        </div>
 
-        <dl class="mt-8 grid grid-cols-3 gap-3">
-            @foreach ([[$packages->count(), $t['hero_stat_programs']], [$destinations->count(), $t['hero_stat_landmarks']], [3, $t['hero_stat_langs']]] as [$n, $label])
-                <div class="flex flex-col-reverse items-center justify-end gap-1 rounded-3xl border border-white/15 bg-white/10 p-4 text-center backdrop-blur-xl sm:flex-row-reverse sm:justify-center sm:gap-3">
-                    <dt class="text-sm text-white/80">{{ $label }}</dt>
-                    <dd class="font-display text-3xl">{{ $n }}</dd>
-                </div>
-            @endforeach
-        </dl>
-    </div>
-</section>
+                        <dl class="mt-8 grid grid-cols-3 gap-3">
+                            @foreach ([[$packages->count(), $t['hero_stat_programs']], [$destinations->count(), $t['hero_stat_landmarks']], [3, $t['hero_stat_langs']]] as [$n, $label])
+                                <div class="flex flex-col-reverse items-center justify-end gap-1 rounded-3xl border border-white/15 bg-white/10 p-4 text-center backdrop-blur-xl sm:flex-row-reverse sm:justify-center sm:gap-3">
+                                    <dt class="text-sm text-white/80">{{ $label }}</dt>
+                                    <dd class="font-display text-3xl">{{ $n }}</dd>
+                                </div>
+                            @endforeach
+                        </dl>
+                    </div>
+                </section>
                 @break
 
             {{-- 2. PACKAGES SECTION --}}
@@ -386,28 +416,28 @@ new class extends Component
                                         $detailUrl = route('packages.show', ['locale' => $locale, 'slug' => $pkg->slug]);
                                     @endphp
                                     <article wire:key="pkg-{{ $pkg->id }}" class="rihlah-card group flex flex-col overflow-hidden rounded-3xl border border-hairline bg-surface text-start">
-    <a wire:navigate.hover href="{{ $detailUrl }}" class="rihlah-shine relative block aspect-[4/3] overflow-hidden bg-surface-alt">
-        @if ($pkg->coverImageUrl())
-            <img src="{{ $pkg->coverImageUrl() }}" alt="{{ $tr?->name ?? $pkg->slug }}" loading="lazy" class="h-full w-full object-cover transition duration-700 group-hover:scale-110">
-        @endif
-        @if ($pkg->is_featured)
-            <span class="absolute start-4 top-4 rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-[#0b1512]">★ {{ $t['featured'] }}</span>
-        @endif
-    </a>
-    <div class="flex flex-1 flex-col gap-4 p-6">
-        <p class="text-sm font-medium text-warm">{{ $pkg->duration_days }} {{ $t['days'] }}@if ($dep) · {{ $dep->remainingSeats() }} {{ $t['seats_left'] }}@endif</p>
-        <h3 class="font-display text-2xl leading-snug text-ink">{{ $tr?->name ?? $pkg->slug }}</h3>
-        <ul class="space-y-2 text-ink-muted">
-            @foreach (array_slice($tr?->highlights ?? [], 0, 3) as $hl)
-                <li class="flex gap-2"><span class="text-warm">✓</span><span>{{ $hl }}</span></li>
-            @endforeach
-        </ul>
-        <div class="mt-auto space-y-3 border-t border-hairline pt-4">
-            <p><span class="block text-sm text-ink-soft">{{ $t['starting_from'] }}</span><span class="font-display text-2xl text-ink" dir="ltr">{{ $pkg->formattedPrice() }}</span></p>
-            <a wire:navigate.hover href="{{ $detailUrl }}" class="block rounded-full bg-primary px-6 py-3.5 text-center font-semibold text-primary-ink">{{ $t['view_details'] }} →</a>
-        </div>
-    </div>
-</article>
+                                        <a wire:navigate.hover href="{{ $detailUrl }}" class="rihlah-shine relative block aspect-[4/3] overflow-hidden bg-surface-alt">
+                                            @if ($pkg->coverImageUrl())
+                                                <img src="{{ $pkg->coverImageUrl() }}" alt="{{ $tr?->name ?? $pkg->slug }}" loading="lazy" class="h-full w-full object-cover transition duration-700 group-hover:scale-110">
+                                            @endif
+                                            @if ($pkg->is_featured)
+                                                <span class="absolute start-4 top-4 rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-[#0b1512]">★ {{ $t['featured'] }}</span>
+                                            @endif
+                                        </a>
+                                        <div class="flex flex-1 flex-col gap-4 p-6">
+                                            <p class="text-sm font-medium text-warm">{{ $pkg->duration_days }} {{ $t['days'] }}@if ($dep) · {{ $dep->remainingSeats() }} {{ $t['seats_left'] }}@endif</p>
+                                            <h3 class="font-display text-2xl leading-snug text-ink">{{ $tr?->name ?? $pkg->slug }}</h3>
+                                            <ul class="space-y-2 text-ink-muted">
+                                                @foreach (array_slice($tr?->highlights ?? [], 0, 3) as $hl)
+                                                    <li class="flex gap-2"><span class="text-warm">✓</span><span>{{ $hl }}</span></li>
+                                                @endforeach
+                                            </ul>
+                                            <div class="mt-auto space-y-3 border-t border-hairline pt-4">
+                                                <p><span class="block text-sm text-ink-soft">{{ $t['starting_from'] }}</span><span class="font-display text-2xl text-ink" dir="ltr">{{ $pkg->formattedPrice() }}</span></p>
+                                                <a wire:navigate.hover href="{{ $detailUrl }}" class="block rounded-full bg-primary px-6 py-3.5 text-center font-semibold text-primary-ink">{{ $t['view_details'] }} →</a>
+                                            </div>
+                                        </div>
+                                    </article>
                                 @endforeach
                             </div>
                         @endif
@@ -764,8 +794,13 @@ new class extends Component
                 </section>
                 @break
 
-            {{-- 6. CONSULTATION SECTION (CTA & DIRECT CONTACT) --}}
+            {{-- 6. ARTICLES + CONSULTATION SECTION (CTA & DIRECT CONTACT) --}}
             @case('consultation')
+                @if (! $articlesRendered && $latestArticles->isNotEmpty())
+                    @php $articlesRendered = true; @endphp
+                    @include('partials.home-articles')
+                @endif
+
                 <section id="konsultasi" wire:key="section-{{ $section->id }}" class="scroll-mt-24 border-t border-hairline py-20 sm:py-24">
                     <div class="mx-auto max-w-[1320px] px-5 sm:px-8">
                         <div class="grid items-start gap-12 lg:grid-cols-12">
@@ -854,4 +889,8 @@ new class extends Component
                 @break
         @endswitch
     @endforeach
+
+    @if (! $articlesRendered && $latestArticles->isNotEmpty())
+        @include('partials.home-articles')
+    @endif
 </div>

@@ -1,5 +1,9 @@
 <?php
 
+use App\Livewire\Articles\Index as ArticlesIndex;
+use App\Livewire\Articles\Show as ArticlesShow;
+use App\Livewire\Dashboard\Articles\Form as DashboardArticlesForm;
+use App\Livewire\Dashboard\Articles\Index as DashboardArticlesIndex;
 use App\Models\BookingDocument;
 use App\Services\AuditLogService;
 use Illuminate\Http\Request;
@@ -19,6 +23,12 @@ Route::prefix('{locale}')
 
         Route::livewire('/paket/{slug}', 'pages::package-detail')
             ->name('packages.show');
+
+        Route::get('/artikel', ArticlesIndex::class)
+            ->name('articles.index');
+
+        Route::get('/artikel/{slug}', ArticlesShow::class)
+            ->name('articles.show');
 
         Route::livewire('/pembayaran/{code}', 'pages::payment')
             ->middleware('throttle:30,1')
@@ -127,6 +137,17 @@ Route::prefix('{locale}')
         Route::livewire('/dashboard/destinations', 'pages::admin-destinations')
             ->middleware(['auth', 'role:admin,content_manager'])
             ->name('admin.destinations');
+
+        Route::prefix('dashboard/articles')
+            ->middleware(['auth', 'role:admin,content_manager'])
+            ->name('dashboard.articles.')
+            ->group(function () {
+                Route::get('/', DashboardArticlesIndex::class)->name('index');
+                Route::get('/create', DashboardArticlesForm::class)->name('create');
+                Route::get('/{article}/edit', DashboardArticlesForm::class)
+                    ->whereNumber('article')
+                    ->name('edit');
+            });
 
         Route::livewire('/portal', 'pages::portal')
             ->middleware(['auth', 'role:jamaah'])

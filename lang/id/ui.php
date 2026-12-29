@@ -7,6 +7,7 @@ return [
     'nav' => [
         'destinations' => 'Destinasi',
         'packages' => 'Program',
+        'articles' => 'Artikel',
         'simulation' => 'Simulasi',
         'how' => 'Alur',
         'login' => 'Masuk',

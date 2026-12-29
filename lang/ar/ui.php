@@ -7,6 +7,7 @@ return [
     'nav' => [
         'destinations' => 'الوجهات',
         'packages' => 'البرامج',
+        'articles' => 'المقالات',
         'simulation' => 'المحاكاة',
         'how' => 'خطوات الحجز',
         'login' => 'دخول',

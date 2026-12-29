@@ -7,6 +7,7 @@ return [
     'nav' => [
         'destinations' => 'Destinations',
         'packages' => 'Journeys',
+        'articles' => 'Journal',
         'simulation' => 'Simulation',
         'how' => 'How It Works',
         'login' => 'Log in',
