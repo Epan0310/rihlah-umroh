@@ -46,193 +46,90 @@ new class extends Component {
 };
 ?>
 
-<div class="space-y-8 text-start">
-    <div class="rihlah-panel-in flex flex-col justify-between gap-4 border-b border-hairline pb-6 sm:flex-row sm:items-end">
-        <div>
-            <p class="text-[11px] font-medium uppercase tracking-[0.2em] text-warm rtl:tracking-normal">
-                Admin Console · {{ $user->role?->name }}
-            </p>
-            <h1
-                class="font-display mt-1.5 text-4xl font-normal tracking-[-0.02em] text-ink rtl:font-sans rtl:text-3xl rtl:font-semibold">
-                Selamat datang, {{ $user->name }}
-            </h1>
-            <p class="mt-1.5 text-sm text-ink-muted">
-                Seluruh angka di bawah ditarik langsung dari database MySQL Rihlah.
-            </p>
-        </div>
+<div class="space-y-6 text-start">
+@php
+    $l = ['locale' => app()->getLocale()];
+    $pending = $stats['bookings_pending_verification'];
+    $menus = array_filter([
+        $canBookings ? ['admin.bookings', 'Booking & pembayaran', 'Cek bukti transfer dan data jamaah'] : null,
+        $canCatalog ? ['admin.packages', 'Paket perjalanan', 'Tambah atau ubah paket dan jadwal'] : null,
+        $canCatalog ? ['admin.homepage', 'Halaman beranda', 'Atur bagian yang tampil di website'] : null,
+    ]);
+    $cards = [
+        ['Paket tayang', $stats['packages_published'].' / '.$stats['packages_total']],
+        ['Bagian beranda aktif', $stats['sections_visible'].' / '.$stats['sections_total']],
+        ['Destinasi aktif', $stats['destinations']],
+        ['Konten menunggu review', $stats['spiritual_review']],
+        ['Lead baru', $stats['leads_new']],
+        ['Total booking', $stats['bookings_total']],
+    ];
+@endphp
 
-        @if ($canCatalog || $canBookings)
-            <div class="flex flex-wrap gap-2.5">
-                @if ($canBookings && !$canCatalog)
-                    <x-ui.button wire:navigate.hover href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}" size="sm">
-                        Verifikasi Pembayaran
-                        @if ($stats['bookings_pending_verification'] > 0)
-                            ({{ $stats['bookings_pending_verification'] }})
-                        @endif
-                    </x-ui.button>
-                @elseif ($canBookings)
-                    <x-ui.button wire:navigate.hover href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}" variant="outline"
-                        size="sm">
-                        Verifikasi Pembayaran
-                        @if ($stats['bookings_pending_verification'] > 0)
-                            ({{ $stats['bookings_pending_verification'] }})
-                        @endif
-                    </x-ui.button>
-                @endif
-
-                @if ($canCatalog)
-                    <x-ui.button wire:navigate.hover href="{{ route('admin.homepage', ['locale' => app()->getLocale()]) }}" variant="outline"
-                        size="sm">
-                        Atur Beranda
-                    </x-ui.button>
-                    <x-ui.button wire:navigate.hover href="{{ route('admin.packages', ['locale' => app()->getLocale()]) }}" size="sm">
-                        Kelola Paket
-                    </x-ui.button>
-                @endif
+    <section class="rounded-3xl bg-[#0c3b32] p-6 text-white sm:p-10">
+        <p class="text-sm text-[#e6cc93]">{{ $user->role?->name }}</p>
+        <h1 class="font-display mt-1 text-3xl sm:text-4xl">Assalamu’alaikum, {{ $user->name }}</h1>
+        @if ($canBookings)
+            <div class="mt-6 flex flex-wrap items-end justify-between gap-4 border-t border-white/15 pt-5">
+                <div>
+                    <p class="text-sm text-white/75">Dana terverifikasi</p>
+                    <p class="font-display text-3xl sm:text-5xl">Rp {{ number_format($stats['bookings_collected'], 0, ',', '.') }}</p>
+                </div>
+                <a wire:navigate.hover href="{{ route('admin.bookings', $l) }}" class="rounded-full bg-[#e6cc93] px-6 py-3 text-sm font-semibold text-[#0b1f19] hover:bg-white">
+                    {{ $pending > 0 ? "Verifikasi $pending pembayaran" : 'Lihat semua booking' }}
+                </a>
             </div>
         @endif
-    </div>
+    </section>
 
-    @if ($canBookings && $stats['bookings_pending_verification'] > 0)
-        <div
-            class="rihlah-panel-in flex flex-col items-start justify-between gap-3 rounded-xl border border-warm/45 bg-surface px-5 py-4 sm:flex-row sm:items-center">
-            <div class="space-y-0.5">
-                <p class="text-xs font-semibold uppercase tracking-[0.16em] text-warm">Perlu Tindakan</p>
-                <p class="text-sm text-ink">
-                    Ada <strong class="font-mono">{{ $stats['bookings_pending_verification'] }}</strong> bukti transfer yang
-                    sedang menunggu verifikasi Anda.
-                </p>
-            </div>
-            <x-ui.button wire:navigate.hover href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}" size="sm">
-                Buka Verifikasi
-            </x-ui.button>
-        </div>
+    @if ($menus)
+        <nav aria-label="Menu cepat" class="grid gap-4 md:grid-cols-3">
+            @foreach ($menus as [$route, $title, $desc])
+                <a wire:navigate.hover href="{{ route($route, $l) }}" class="rounded-2xl border border-hairline bg-surface p-5 transition hover:border-warm hover:shadow-lg">
+                    <span class="block font-semibold text-ink">{{ $title }}</span>
+                    <span class="mt-1 block text-sm text-ink-muted">{{ $desc }}</span>
+                </a>
+            @endforeach
+        </nav>
     @endif
 
-    {{-- Stat Cards --}}
-    <div class="rihlah-stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <x-ui.card>
-            <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Paket Tayang</p>
-            <p class="font-display mt-2 text-4xl text-ink">{{ $stats['packages_published'] }}<span
-                    class="font-sans text-base text-ink-soft"> / {{ $stats['packages_total'] }}</span></p>
-            <p class="mt-1 text-xs text-ink-muted">Siap tampil di katalog</p>
-        </x-ui.card>
-
-        <x-ui.card>
-            <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Section Beranda</p>
-            <p class="font-display mt-2 text-4xl text-ink">{{ $stats['sections_visible'] }}<span
-                    class="font-sans text-base text-ink-soft"> / {{ $stats['sections_total'] }}</span></p>
-            <p class="mt-1 text-xs text-ink-muted">Status aktif / terlihat</p>
-        </x-ui.card>
-
-        <x-ui.card>
-            <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Destinasi Aktif</p>
-            <p class="font-display mt-2 text-4xl text-ink">{{ $stats['destinations'] }}</p>
-            <p class="mt-1 text-xs text-ink-muted">Titik ziarah Haramain</p>
-        </x-ui.card>
-
-        <x-ui.card>
-            <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">Menunggu Tinjauan</p>
-            <p class="font-display mt-2 text-4xl text-ink">{{ $stats['spiritual_review'] }}</p>
-            <p class="mt-1 text-xs text-ink-muted">Konten ibadah (in_review)</p>
-        </x-ui.card>
-    </div>
-
-    {{-- Secondary Row --}}
-    <div class="rihlah-panel-in grid gap-5 lg:grid-cols-3">
-        <x-ui.card class="lg:col-span-2">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <h2 class="text-xs font-semibold uppercase tracking-[0.16em] text-ink">Akses Cepat Manajemen</h2>
-                <span class="font-mono text-[11px] text-ink-soft">
-                    {{ $stats['leads_new'] }} leads · {{ $stats['bookings_total'] }} booking
-                    @if ($stats['bookings_pending_verification'] > 0)
-                        · <span class="text-warm">{{ $stats['bookings_pending_verification'] }} perlu cek</span>
-                    @endif
-                </span>
+    <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-hairline bg-hairline lg:grid-cols-3">
+        @foreach ($cards as [$label, $value])
+            <div class="bg-surface p-5">
+                <dt class="text-sm text-ink-muted">{{ $label }}</dt>
+                <dd class="font-display mt-1 text-3xl text-ink">{{ $value }}</dd>
             </div>
-
-            <div class="mt-5 grid gap-3 sm:grid-cols-2">
-                @if ($canCatalog)
-                    <a wire:navigate.hover href="{{ route('admin.packages', ['locale' => app()->getLocale()]) }}"
-                        class="rihlah-card-lift group rounded-lg border border-hairline bg-canvas p-4">
-                        <p class="font-medium text-ink">Manajemen Paket Umrah</p>
-                        <p class="mt-1 text-xs leading-relaxed text-ink-muted">Tambah atau ubah foto sampul, harga
-                            Quad/Triple/Double, kuota, hotel, dan teks ID/EN/AR.</p>
-                    </a>
-
-                    <a wire:navigate.hover href="{{ route('admin.homepage', ['locale' => app()->getLocale()]) }}"
-                        class="rihlah-card-lift group rounded-lg border border-hairline bg-canvas p-4">
-                        <p class="font-medium text-ink">Manajemen Beranda &amp; Situs</p>
-                        <p class="mt-1 text-xs leading-relaxed text-ink-muted">Ganti foto hero, judul multi-bahasa, toggle
-                            section, serta kontak dan disclaimer footer.</p>
-                    </a>
-                @endif
-
-                @if ($canBookings)
-                    <a wire:navigate.hover href="{{ route('admin.bookings', ['locale' => app()->getLocale()]) }}"
-                        class="rihlah-card-lift group rounded-lg border bg-canvas p-4 sm:col-span-2 {{ $stats['bookings_pending_verification'] > 0 ? 'border-warm/45' : 'border-hairline' }}">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <p class="font-medium text-ink">Booking &amp; Verifikasi Pembayaran</p>
-                            <span class="font-mono text-xs text-warm" dir="ltr">
-                                Terverifikasi: Rp {{ number_format($stats['bookings_collected'], 0, ',', '.') }}
-                            </span>
-                        </div>
-                        <p class="mt-1 text-xs leading-relaxed text-ink-muted">
-                            Cek bukti transfer privat, setujui DP atau Pelunasan (otomatis memindahkan kuota hold ke
-                            terjual), atau tolak bukti beserta alasannya.
-                        </p>
-                    </a>
-                @endif
-
-                @if (!$canCatalog && !$canBookings)
-                    <div class="rounded-lg border border-hairline bg-canvas p-4 sm:col-span-2">
-                        <p class="text-sm text-ink-muted">Peran Anda saat ini memiliki akses terbatas. Modul operasional
-                            sesuai peran akan aktif pada M3–M4.</p>
-                    </div>
-                @endif
-            </div>
-        </x-ui.card>
-
-        <x-ui.card>
-            <h2 class="text-xs font-semibold uppercase tracking-[0.16em] text-ink">Izin Peran Aktif</h2>
-            <div class="mt-4 flex flex-wrap gap-1.5">
-                @foreach ($user->role?->permissions ?? [] as $permission)
-                    <x-ui.badge variant="muted">{{ $permission->slug }}</x-ui.badge>
-                @endforeach
-            </div>
-        </x-ui.card>
-    </div>
+        @endforeach
+    </dl>
 
     @if ($recentLogs->isNotEmpty())
-        <x-ui.card padding="p-0" class="rihlah-reveal overflow-hidden">
-            <div class="border-b border-hairline px-5 py-4">
-                <h2 class="text-xs font-semibold uppercase tracking-[0.16em] text-ink">Aktivitas Sistem Terbaru (Audit Log)
-                </h2>
-            </div>
+        <section class="overflow-hidden rounded-2xl border border-hairline bg-surface">
+            <h2 class="font-display px-5 py-4 text-xl">Aktivitas terbaru</h2>
             <div class="overflow-x-auto">
-                <table class="w-full text-start text-xs">
-                    <thead
-                        class="border-b border-hairline bg-surface-alt/50 text-[10px] uppercase tracking-[0.14em] text-ink-soft">
-                        <tr>
-                            <th class="px-5 py-3 text-start font-medium">Aksi</th>
-                            <th class="px-5 py-3 text-start font-medium">Aktor</th>
-                            <th class="px-5 py-3 text-start font-medium">Role</th>
-                            <th class="px-5 py-3 text-start font-medium">Waktu</th>
-                        </tr>
+                <table class="w-full text-start text-sm">
+                    <thead class="bg-surface-alt text-ink-muted">
+                        <tr>@foreach (['Aksi', 'Pelaku', 'Peran', 'Waktu'] as $h)<th class="px-5 py-3 text-start font-medium">{{ $h }}</th>@endforeach</tr>
                     </thead>
                     <tbody class="divide-y divide-hairline">
                         @foreach ($recentLogs as $log)
-                            <tr class="transition-colors hover:bg-surface-alt/40">
-                                <td class="px-5 py-3 font-mono text-ink">{{ $log->action }}</td>
-                                <td class="px-5 py-3 text-ink-muted">{{ $log->actor?->name ?? 'System' }}</td>
-                                <td class="px-5 py-3 font-mono text-warm">{{ $log->actor_role ?? '—' }}</td>
-                                <td class="px-5 py-3 font-mono text-ink-soft" dir="ltr">
-                                    {{ $log->created_at?->format('d M Y H:i') }}</td>
+                            <tr>
+                                <td class="px-5 py-3 text-ink">{{ $log->action }}</td>
+                                <td class="px-5 py-3">{{ $log->actor?->name ?? 'System' }}</td>
+                                <td class="px-5 py-3 text-warm">{{ $log->actor_role ?? '—' }}</td>
+                                <td class="whitespace-nowrap px-5 py-3 text-ink-muted">{{ $log->created_at?->format('d M Y H:i') }}</td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
             </div>
-        </x-ui.card>
+        </section>
     @endif
+
+    <details class="rounded-2xl border border-hairline bg-surface p-5">
+        <summary class="font-medium">Hak akses akun saya</summary>
+        <div class="mt-3 flex flex-wrap gap-2">
+            @foreach ($user->role?->permissions ?? [] as $permission)
+                <x-ui.badge variant="muted">{{ $permission->slug }}</x-ui.badge>
+            @endforeach
+        </div>
+    </details>
 </div>

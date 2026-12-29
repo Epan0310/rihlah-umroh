@@ -570,7 +570,7 @@ new class extends Component {
 
 <div>
     {{-- FULL-BLEED PACKAGE HERO --}}
-    <section class="relative flex min-h-[62svh] w-full flex-col justify-end overflow-hidden bg-[#0a0c10]">
+    <section class="rihlah-detail relative flex min-h-[62svh] w-full flex-col justify-end overflow-hidden bg-[#0a0c10]">
         @if ($package->coverImageUrl())
             <img
                 src="{{ $package->coverImageUrl() }}"

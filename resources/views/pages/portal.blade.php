@@ -442,7 +442,7 @@ new class extends Component {
 };
 ?>
 
-<section class="min-h-[85svh] px-5 pt-28 pb-20 sm:px-8">
+<section class="rihlah-page min-h-[85svh] px-5 pt-28 pb-20 sm:px-8">
     <div class="mx-auto max-w-[960px] space-y-8 text-start">
         <div class="flex flex-col justify-between gap-4 border-b border-hairline pb-8 sm:flex-row sm:items-end">
             <div>

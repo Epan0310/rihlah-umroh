@@ -879,7 +879,7 @@ new class extends Component {
 };
 ?>
 
-<div class="pt-28 pb-20 sm:pt-32 sm:pb-24">
+<div class="rihlah-page pt-28 pb-20 sm:pt-32 sm:pb-24">
     <div class="mx-auto max-w-[1320px] px-5 sm:px-8">
         {{-- Top Header --}}
         <div class="mb-10 flex flex-col justify-between gap-5 border-b border-hairline pb-8 text-start md:flex-row md:items-end">

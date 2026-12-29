@@ -58,7 +58,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=Noto+Sans+Arabic:wght@400;500;600&family=Scheherazade+New:wght@400;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Marcellus&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600&family=Scheherazade+New:wght@400;700&display=swap"
         rel="stylesheet">
 
     <script>
@@ -287,6 +287,7 @@
     </footer>
 
     @fluxScripts
+<x-motion />
 </body>
 
 </html>

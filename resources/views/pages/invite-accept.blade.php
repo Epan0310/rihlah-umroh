@@ -155,7 +155,7 @@ new class extends Component {
 };
 ?>
 
-<section class="relative flex min-h-[100svh] items-center justify-center px-5 pt-28 pb-20 sm:px-8">
+<section class="rihlah-auth relative flex min-h-[100svh] items-center justify-center px-5 pt-28 pb-20 sm:px-8">
     <div class="w-full max-w-[460px]">
         @if (!$isValid)
             <x-ui.card padding="p-8" class="text-center">

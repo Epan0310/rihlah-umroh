@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=Noto+Sans+Arabic:wght@400;500;600&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Marcellus&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600&display=swap"
         rel="stylesheet">
 
     <script>
@@ -46,7 +46,7 @@
         class="fixed inset-0 z-40 bg-black/45 lg:hidden"></div>
 
     {{-- Sidebar --}}
-    <aside
+    <aside data-sidebar
         :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full lg:translate-x-0 lg:rtl:translate-x-0'"
         class="fixed inset-y-0 start-0 z-50 flex w-64 flex-col border-e border-hairline bg-surface transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
         {{-- Brand Header --}}
@@ -308,6 +308,7 @@
     </div>
 
     @fluxScripts
+<x-motion />
 </body>
 
 </html>
